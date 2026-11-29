@@ -5,6 +5,7 @@ import { destroySession, getCurrentUser } from "@/server/auth/session";
 import { createAuthResponder } from "@/server/auth/respond";
 import { getClientIp, jsonError, optionalString, readJsonObject } from "@/server/http";
 import { forgetPackages } from "@/server/sandbox/code";
+import { endUserSessions } from "@/server/tools/browserSessions";
 
 // DELETE /api/account
 // body: { password }
@@ -30,6 +31,8 @@ export async function DELETE(req: Request) {
     // Everything else that belongs to the user is removed by cascading deletes, but the packages
     // the code container installed for its chats
     const chats = await prisma.conversation.findMany({ where: { userId: user.id }, select: { id: true } });
+    // The user's browser sessions, with their cookies and files, go first
+    await endUserSessions(user.id);
     await prisma.user.delete({ where: { id: user.id } });
     void forgetPackages(chats.map((c) => c.id));
     await destroySession();

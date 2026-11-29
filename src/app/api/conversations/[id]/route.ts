@@ -6,6 +6,7 @@ import { jsonError, optionalString, readJsonObject } from "@/server/http";
 import { deleteUnusedSetups } from "@/server/chat/setup";
 import { contextFill, DISPLAY_MESSAGE_SELECT, sharedIds, shownImageIds, toDisplayMessages } from "@/server/chat/display";
 import { forgetPackages } from "@/server/sandbox/code";
+import { endChatSession } from "@/server/tools/browserSessions";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -96,6 +97,8 @@ export async function DELETE(_req: Request, ctx: Ctx) {
   if (!user) return jsonError("Unauthorized", 401);
 
   const { count } = await prisma.conversation.deleteMany({ where: { id, userId: user.id } });
+  // Its browser session, with its cookies and files, goes with it
+  if (count > 0) void endChatSession(user.id, id);
   if (count === 0) return jsonError("Not found", 404);
   // Drop the system prompts and options only its replies used, and the packages its runs had
   await deleteUnusedSetups(user.id);

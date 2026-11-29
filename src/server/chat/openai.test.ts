@@ -102,12 +102,12 @@ describe("a chat on Chat Completions", () => {
         role: "assistant",
         content: "",
         calls: [
-          { id: "s1", name: "web_screenshot", arguments: {} },
-          { id: "s2", name: "web_screenshot", arguments: {} },
+          { id: "s1", name: "browser_screenshot", arguments: {} },
+          { id: "s2", name: "browser_screenshot", arguments: {} },
         ],
       },
-      { role: "tool", callId: "s1", name: "web_screenshot", content: "", images: [image] },
-      { role: "tool", callId: "s2", name: "web_screenshot", content: "", images: [image] },
+      { role: "tool", callId: "s1", name: "browser_screenshot", content: "", images: [image] },
+      { role: "tool", callId: "s2", name: "browser_screenshot", content: "", images: [image] },
     ];
     const { requests } = await chat({ view });
     const messages = requests[0].messages as { role: string; content: unknown }[];

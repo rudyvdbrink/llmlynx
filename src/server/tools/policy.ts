@@ -1,7 +1,7 @@
 // Which tools a chat gets. This is the one place that decides it: when plain
 // models get tools later, it changes here.
 
-import { FILE_TOOL_NAMES, SANDBOX_WORK_TOOLS, validateAgentTools, type ToolAvailability, type ToolName } from "@/lib/agentTools";
+import { BROWSER_TOOL_NAMES, FILE_TOOL_NAMES, SANDBOX_WORK_TOOLS, validateAgentTools, type ToolAvailability, type ToolName } from "@/lib/agentTools";
 import type { AttachAccept } from "@/lib/files";
 import { TOOL_DEFINITIONS, type ToolDefinition } from "./definitions";
 
@@ -31,6 +31,8 @@ export function toolsFor(agent: { tools: unknown } | null, capabilities: string[
   const names: ToolName[] = [...checked.value];
   if (names.some((name) => FILE_TOOL_NAMES.includes(name))) names.push("share_file", "view_image");
   const has = (name: ToolName) => names.includes(name);
+  // The browser checkbox gives the browsing tools; the screenshot is one of them with a checkbox of its own
+  if (has("browser")) names.push(...BROWSER_TOOL_NAMES);
   if (has("read_file") || has("edit_file")) names.push("search_workspace");
   if (has("edit_file") && (has("run_code") || has("git"))) names.push("edit_files");
   if (has("run_code") || has("edit_file")) names.push("undo_file");
@@ -45,10 +47,14 @@ export function toolsFor(agent: { tools: unknown } | null, capabilities: string[
  * `capabilities` (null: unknown), and why not.
  */
 export function toolAvailability(capabilities: string[] | null): ToolAvailability[] {
-  return TOOL_DEFINITIONS.map((def) => {
+  const availability: ToolAvailability[] = TOOL_DEFINITIONS.map((def) => {
     const reason = unavailableReason(def, capabilities);
     return reason ? { name: def.name, available: false, reason } : { name: def.name, available: true };
   });
+  // The browser checkbox stands for the browsing tools: it can be used when they can
+  const open = availability.find((t) => t.name === "browser_open");
+  if (open) availability.push({ ...open, name: "browser" });
+  return availability;
 }
 
 /**
@@ -84,13 +90,18 @@ export function toolGuidance(tools: ToolDefinition[], maxToolCalls: number): str
   if (has("web_search")) {
     lines.push("- Search the web for current events, recent facts and anything you are not sure about. To find pictures, search with images set to true.");
   }
-  if (has("web_read") || has("web_read_rendered")) {
+  if (has("web_read") || has("browser_open")) {
     lines.push("- When details matter, read the most relevant pages instead of relying on search descriptions alone.");
   }
-  if (has("web_read") && has("web_read_rendered")) {
-    lines.push("- If web_read returns little or no content, try web_read_rendered.");
+  if (has("browser_open")) {
+    lines.push(
+      "- Browse with the browser tools when a page needs JavaScript, a login, clicking or typing" +
+        (has("web_read") ? ", or when web_read returns little or is refused" : "") +
+        ": browser_open gives a snapshot with refs (e1, e2, ...) for browser_click and browser_type, and every action " +
+        "returns a new snapshot with new refs. The browser keeps this chat's cookies and logins."
+    );
   }
-  if (has("web_screenshot")) lines.push("- Take a screenshot when a page's layout, images or charts matter.");
+  if (has("browser_screenshot")) lines.push("- Take a screenshot with browser_screenshot when the layout, images or charts of the open page matter.");
   if (hasFileTools(tools)) {
     lines.push("- Files the user attached are in their message. The list of files in your working memory gives the names to use with the file tools.");
   }
@@ -168,6 +179,12 @@ export function toolGuidance(tools: ToolDefinition[], maxToolCalls: number): str
       "- Put several images on lines right after each other and they show as a carousel the user can flick through. " +
         "A table cell has to stay on one line, so in a cell put them side by side: | ![one](a.png) ![two](b.png) |.",
     );
+    if (has("web_fetch") && has("browser_open")) {
+      lines.push(
+        "- A picture on a page in the browser: the snapshot gives its URL (img ... src=); download it with web_fetch to " +
+          "show it. When web_fetch says a site refused the download, open the page with browser_open and download again."
+      );
+    }
   }
   if (has("read_result")) {
     lines.push(

@@ -5,8 +5,8 @@
 export const AGENT_TOOLS = [
   "web_search",
   "web_read",
-  "web_read_rendered",
-  "web_screenshot",
+  "browser",
+  "browser_screenshot",
   "read_file",
   "view_pdf_pages",
   "create_file",
@@ -21,9 +21,27 @@ export const AGENT_TOOLS = [
 
 export type AgentToolName = (typeof AGENT_TOOLS)[number];
 
+/** The browsing tools the browser checkbox gives: they work on the page open in the chat's own browser session. */
+export const BROWSER_TOOL_NAMES = [
+  "browser_open",
+  "browser_snapshot",
+  "browser_click",
+  "browser_type",
+  "browser_key",
+  "browser_scroll",
+  "browser_read",
+  "browser_back",
+] as const;
+
+export type BrowserToolName = (typeof BROWSER_TOOL_NAMES)[number];
+
+/** Tools that no longer exist, and the checkbox that took their place, so that stored agents keep working. */
+export const LEGACY_TOOL_NAMES: Record<string, AgentToolName> = { web_read_rendered: "browser", web_screenshot: "browser_screenshot" };
+
 // These have no checkbox: an agent gets them with the tools they work with (see server/tools/policy.ts)
 export type ToolName =
   | AgentToolName
+  | BrowserToolName
   | "share_file"
   | "view_image"
   | "undo_file"
@@ -46,14 +64,14 @@ export const AGENT_TOOL_INFO: Record<AgentToolName, { label: string; help: strin
     help: "Reads a web page, PDF or text file as text. Fast, but does not run the page's JavaScript.",
     icon: "globe",
   },
-  web_read_rendered: {
-    label: "Read pages with JavaScript",
-    help: "Opens a page in a browser and scrolls through it before reading it. Slower; for pages that build their content with JavaScript or load it on scroll.",
+  browser: {
+    label: "Browse pages",
+    help: "Opens pages in a real browser of its own and works in them: clicks, types, scrolls and reads. For pages that need JavaScript or a login, or that refuse simple readers. Cookies and logins stay for the chat.",
     icon: "globe",
   },
-  web_screenshot: {
+  browser_screenshot: {
     label: "Screenshots",
-    help: "Opens a page in a browser and looks at a screenshot of it, one screen at a time. Needs a base model that can see images.",
+    help: "Looks at a screenshot of the page open in the browser. Needs a base model that can see images, and Browse pages.",
     icon: "spanner",
   },
   read_file: {
@@ -108,8 +126,8 @@ export const AGENT_TOOL_INFO: Record<AgentToolName, { label: string; help: strin
   },
 };
 
-/** What install_packages needs besides itself: it only works together with run_code. */
-export const TOOL_REQUIRES: Partial<Record<AgentToolName, AgentToolName>> = { install_packages: "run_code" };
+/** What a tool needs besides itself: install_packages only works together with run_code, a screenshot needs a page open in the browser. */
+export const TOOL_REQUIRES: Partial<Record<AgentToolName, AgentToolName>> = { install_packages: "run_code", browser_screenshot: "browser" };
 
 /** The tools that work on files, which get the conversation's list of files (the chat's sandbox), and share_file and view_image with it. */
 export const FILE_TOOL_NAMES: ToolName[] = [
@@ -178,6 +196,7 @@ export function isAgentTool(value: unknown): value is AgentToolName {
 export function toolIcon(name: string): ToolIcon {
   if (["share_file", "view_image", "undo_file", "search_workspace", "edit_files", "update_notes"].includes(name)) return "file";
   if (name === "read_run_log") return "code";
+  if ((BROWSER_TOOL_NAMES as readonly string[]).includes(name)) return "globe";
   return isAgentTool(name) ? AGENT_TOOL_INFO[name].icon : "spanner";
 }
 
@@ -191,9 +210,11 @@ export function validateAgentTools(
 ): { ok: true; value: AgentToolName[] } | { ok: false; message: string } {
   if (input == null) return { ok: true, value: [] };
   if (!Array.isArray(input)) return { ok: false, message: "tools must be a list of tool names" };
-  const unknown = input.find((name) => !isAgentTool(name));
+  // The names of tools that were replaced mean their replacements
+  const names = input.map((name) => (typeof name === "string" && LEGACY_TOOL_NAMES[name]) || name);
+  const unknown = names.find((name) => !isAgentTool(name));
   if (unknown !== undefined) return { ok: false, message: `Unknown tool: ${String(unknown)}` };
-  const value = AGENT_TOOLS.filter((name) => input.includes(name));
+  const value = AGENT_TOOLS.filter((name) => names.includes(name));
   return { ok: true, value: value.filter((name) => !TOOL_REQUIRES[name] || value.includes(TOOL_REQUIRES[name])) };
 }
 

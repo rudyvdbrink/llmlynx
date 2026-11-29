@@ -9,7 +9,7 @@
 # which owns these directories on the server. Secrets come from the gitignored
 # .env and .env.local at runtime and are never baked into the image.
 #
-# The agent tools (web search, page reading, screenshots, files, running code)
+# The agent tools (web search, page reading, browsing, files, running code)
 # and the security layer's two scanners (prompt injections and viruses, see
 # docs/security.md) are part of the app: they always run. The web tools share
 # the private "tools" network; only the MCP servers and clamd are published, on
@@ -83,30 +83,39 @@ services:
     networks: [tools]
     restart: unless-stopped
 
-  # MCP server for web_read_rendered and web_screenshot (tools/browser):
-  # headless Chromium, whose traffic all goes through the egress proxy.
+  # The browser: one real Chromium per chat, headed on an Xvfb display of its
+  # own, driven through nodriver (tools/browser-nd), with uBlock Origin Lite. Sessions live on a tmpfs and are destroyed when they end. Also the
+  # direct download for web_fetch, which needs no Chrome.
   browser:
     image: llmlynx-browser
-    build: ./tools/browser
+    build: ./tools/browser-nd
     environment:
       MCP_AUTH_TOKEN: ${BROWSER_MCP_TOKEN:-}
       EGRESS_PROXY: http://egress:3128
-      # The server also runs Ollama; one page at a time keeps memory in check
-      BROWSER_MAX_CONCURRENCY: ${BROWSER_MAX_CONCURRENCY:-1}
+      # Minutes a chat's session stays after its last call; sessions alive at once, and per user
+      BROWSER_SESSION_IDLE_MINUTES: ${BROWSER_SESSION_IDLE_MINUTES:-60}
+      BROWSER_MAX_SESSIONS: ${BROWSER_MAX_SESSIONS:-3}
+      BROWSER_MAX_SESSIONS_PER_USER: ${BROWSER_MAX_SESSIONS_PER_USER:-2}
+      # Chromium's clock and language follow the host's
+      TZ: ${TZ:-UTC}
+      LANG: ${LANG:-en_US.UTF-8}
     ports:
       - 127.0.0.1:${BROWSER_MCP_PORT:-8791}:8080
     # Docker's default profile plus the user namespaces Chromium's sandbox needs, so
     # Chromium keeps its sandbox. From Playwright (utils/docker/seccomp_profile.json, v1.64.1).
     security_opt:
-      - seccomp=./tools/browser/seccomp_profile.json
+      - seccomp=./tools/browser-nd/seccomp_profile.json
+    # Profiles, downloads and caches of the sessions: never on disk
+    tmpfs:
+      - /profiles:size=1g,uid=10001,gid=10001
     shm_size: 1gb
-    mem_limit: 1536m
+    # 1 GB per headed Chromium: BROWSER_MAX_SESSIONS chat sessions plus the standby
+    mem_limit: ${BROWSER_CONTAINER_MEMORY_MB:-4096}m
     init: true
     depends_on: [egress]
     networks: [tools]
     restart: unless-stopped
 
-  # Egress proxy for the browser: refuses private, loopback and LAN addresses.
   egress:
     image: ubuntu/squid:6.6-24.04_edge
     volumes:

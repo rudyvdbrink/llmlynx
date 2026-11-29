@@ -134,10 +134,23 @@ function describe(step: ToolStep, files: ConversationFile[]): Described {
     case "view_pdf_pages":
       return { kind: "looked", files: file("file") };
     case "web_read":
-    case "web_read_rendered":
+    case "browser_open":
       return { kind: "read", text: page(args.url) };
-    case "web_screenshot":
-      return { kind: "looked", text: page(args.url) };
+    case "browser_read":
+      return { kind: "read", text: "the page open in the browser" };
+    case "browser_screenshot":
+    case "browser_snapshot":
+      return { kind: "looked", text: "the page open in the browser" };
+    case "browser_click":
+      return { kind: "used", text: `the browser: clicked ${text(args.ref) || "an element"}` };
+    case "browser_type":
+      return { kind: "used", text: `the browser: typed "${shorten(text(args.text), MAX_TEXT)}"` };
+    case "browser_key":
+      return { kind: "used", text: `the browser: pressed ${text(args.key) || "a key"}` };
+    case "browser_scroll":
+      return { kind: "used", text: `the browser: scrolled ${text(args.direction) || "down"}` };
+    case "browser_back":
+      return { kind: "used", text: "the browser: went back" };
     case "web_fetch":
       return { kind: "downloaded", text: page(args.url) };
     case "web_search":

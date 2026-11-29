@@ -89,21 +89,21 @@ On the **Agents** page you combine a base model from any connected provider with
   <img src="./public/screen_agents.png" alt="LLMLYNX Logo" />
 </p>
 
-Custom agents can search the web, read pages, take screenshots, read, create and edit files, download files, run code and use git if their tools are selected. Tools are off by default: on the **Agents** page, each tool has a checkbox. A tool is only offered when the agent's base model supports it (Ollama and the OpenRouter model list say whether a model can call tools and see images).
+Custom agents can search the web, read pages, browse them in a real browser, take screenshots, read, create and edit files, download files, run code and use git if their tools are selected. Tools are off by default: on the **Agents** page, each tool has a checkbox. A tool is only offered when the agent's base model supports it (Ollama and the OpenRouter model list say whether a model can call tools and see images).
 
 | Tool | Function | Requires |
 |---|---|---|
 | Web search | Searches the web through a private SearXNG instance | a model that can call tools |
 | Read pages | Reads a page, PDF or text file as text, without running JavaScript | a model that can call tools |
-| Read pages with JavaScript | Opens the page in a browser, scrolls through it, and reads what it shows | a model that can call tools |
-| Screenshots | Opens the page in a browser and looks at one screen of it | a model that can call tools and see images |
+| Browse pages | Opens pages in a real Chromium of the chat's own and works in them: clicks, types, scrolls, reads and goes back, with the page's elements as refs. For pages that need JavaScript or a login, or that refuse simple readers; the chat's cookies and logins stay for an hour after its last call | a model that can call tools |
+| Screenshots | Looks at a screenshot of the page open in the browser | a model that can call tools and see images, and Browse pages |
 | Read files | Reads attached files and files it created, also the parts of long files that did not fit in the message | a model that can call tools |
 | Look at PDF pages | Looks at PDF pages as images, for scanned pages, charts and layout | a model that can call tools and see images |
 | Create text files | Text, markdown, CSV, JSON and code files | a model that can call tools |
 | Edit files | Find-and-replace edits in text and code files, and in the text of Word, PowerPoint and Excel files, whose formatting stays; Excel cells can be set. Each edit gives a new version | a model that can call tools |
 | Create documents | Word, PDF and PowerPoint files, written by the model in markdown | a model that can call tools |
 | Create spreadsheets | Excel workbooks, with formulas | a model that can call tools |
-| Download files | Downloads a file, such as a dataset or a report, into the chat's sandbox, for code to work on | a model that can call tools |
+| Download files | Downloads a file, such as a dataset, a report or a picture, into the chat's sandbox, for code to work on or to show in the chat. Through the chat's browser session when the site needs its cookies or a real browser | a model that can call tools |
 | Run code | Runs Python, JavaScript, TypeScript and shell commands (such as pytest or npm test) in the chat's sandbox, without network. numpy, pandas, scipy, matplotlib, openpyxl, pillow and pytest are built in. Charts and pages it makes show in the chat when the agent shows or shares them | a model that can call tools |
 | Install packages | Installs packages from PyPI and npm for the chat's code: ready-built wheels only, and npm packages without their install scripts | Run code |
 | Git | Clones public repositories over HTTPS into the chat's sandbox, and runs git on them: history, diffs, branches, commits, merges and pulls. Nothing can be pushed | a model that can call tools |
@@ -124,7 +124,7 @@ All tools and guards run in their own containers:
 |---|---|
 | `searxng` | Metasearch engine. Not reachable from outside the stack |
 | `mcp-searxng` | [mcp-searxng](https://github.com/ihor-sokoliuk/mcp-searxng): search and page reading, as an MCP server on `127.0.0.1:8790` |
-| `browser` | `tools/browser`: headless Chromium for reading rendered pages and screenshots, as an MCP server on `127.0.0.1:8791` |
+| `browser` | `tools/browser-nd`: one real Chromium (Debian's, on amd64 and arm64 alike) per chat, headed on its own Xvfb display, driven through [nodriver](https://github.com/ultrafunkamsterdam/nodriver) with uBlock Origin Lite, as an MCP server on `127.0.0.1:8791`. Also downloads files for the Download files tool. Sessions live on a tmpfs and are destroyed when they end |
 | `egress` | Proxy that all browser traffic goes through. It refuses private, loopback and LAN addresses |
 | `files` | `tools/files`: reads, creates and edits files, as an MCP server on `127.0.0.1:8792`. Built on [MarkItDown](https://github.com/microsoft/markitdown) (documents to markdown), [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (PDF pages to images), [python-docx](https://github.com/python-openxml/python-docx), [python-pptx](https://github.com/scanny/python-pptx) and [openpyxl](https://openpyxl.readthedocs.io) (Office files), and [Pandoc](https://pandoc.org) with [Typst](https://typst.app) (documents from markdown). Files come and go in the calls: it keeps nothing and fetches nothing |
 | `guard` | `tools/guard`: scans text for prompt injections with [Llama Prompt Guard 2](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-22M) on the CPU, as an MCP server on `127.0.0.1:8793`. Not a tool of the models: the app calls it for web content and attached files. See [Security](#security) |

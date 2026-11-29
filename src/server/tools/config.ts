@@ -10,7 +10,7 @@ export type ToolServer = { id: ToolServerId; url: string; token?: string };
 
 const SERVERS: Record<ToolServerId, { url: string; urlEnv: string; tokenEnv: string }> = {
   search: { url: "http://127.0.0.1:8790/mcp", urlEnv: "SEARCH_MCP_URL", tokenEnv: "SEARCH_MCP_TOKEN" }, // mcp-searxng
-  browser: { url: "http://127.0.0.1:8791/mcp", urlEnv: "BROWSER_MCP_URL", tokenEnv: "BROWSER_MCP_TOKEN" }, // tools/browser
+  browser: { url: "http://127.0.0.1:8791/mcp", urlEnv: "BROWSER_MCP_URL", tokenEnv: "BROWSER_MCP_TOKEN" }, // tools/browser-nd
   files: { url: "http://127.0.0.1:8792/mcp", urlEnv: "FILES_MCP_URL", tokenEnv: "FILES_MCP_TOKEN" }, // tools/files
   guard: { url: "http://127.0.0.1:8793/mcp", urlEnv: "GUARD_MCP_URL", tokenEnv: "GUARD_MCP_TOKEN" }, // tools/guard
   code: { url: "http://127.0.0.1:8794/mcp", urlEnv: "CODE_MCP_URL", tokenEnv: "CODE_MCP_TOKEN" }, // tools/code

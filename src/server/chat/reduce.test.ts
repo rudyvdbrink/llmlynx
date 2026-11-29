@@ -245,20 +245,20 @@ describe("the reduction ladder", () => {
 
 describe("the images of a request", () => {
   const image = { mimeType: "image/jpeg", data: "aaaa" };
-  const shot = (n: number) => {
-    const messages = step("web_screenshot", { url: `https://a.example/${n}` }, "");
+  const shot = () => {
+    const messages = step("browser_screenshot", {}, "");
     (messages[1] as ToolMessage).images = [image];
     return messages;
   };
 
   it("stay as they are up to the limit", async () => {
-    const view: ViewMessage[] = [{ role: "user", content: "Look" }, ...Array.from({ length: MAX_IMAGES }, (_, i) => shot(i)).flat()];
+    const view: ViewMessage[] = [{ role: "user", content: "Look" }, ...Array.from({ length: MAX_IMAGES }, () => shot()).flat()];
     expect(await limitImages(view)).toBe(false);
     expect(results(view).every((m) => m.images?.length === 1)).toBe(true);
   });
 
   it("lose their older half at once past the limit, never those of the newest round", async () => {
-    const view: ViewMessage[] = [{ role: "user", content: "Look" }, ...Array.from({ length: MAX_IMAGES + 1 }, (_, i) => shot(i)).flat()];
+    const view: ViewMessage[] = [{ role: "user", content: "Look" }, ...Array.from({ length: MAX_IMAGES + 1 }, () => shot()).flat()];
     expect(await limitImages(view)).toBe(true);
     // Eight older ones: four go, and the page says so in their place
     expect(results(view).map((m) => m.images?.length ?? 0)).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 1]);
