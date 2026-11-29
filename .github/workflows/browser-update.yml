@@ -1,0 +1,108 @@
+# Keeps the browser container's Chromium, nodriver and uBlock Origin Lite up to
+# date, together, every week (see tools/browser-nd and scrap/browser_plan.md):
+# builds a candidate image with the newest versions, runs the site list and
+# the fingerprint checks against it and against the running image, and
+# commits the new versions to main when no URL does worse. The deploy
+# workflow then builds and restarts the stack from main, reusing the
+# candidate's cached layers on the same server.
+#
+# Only code already on main runs. Never add a pull_request trigger.
+name: browser-update
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: browser-update
+  cancel-in-progress: false
+
+# The commit of the new versions goes to main with the workflow's own token
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: self-hosted
+    env:
+      CANDIDATE: llmlynx-browser:candidate
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      # Debian's Chromium, as apt on this server would install it (its architecture decides)
+      - name: Look up the newest Chromium and nodriver
+        id: versions
+        run: |
+          chromium=$(docker run --rm python:3.13-slim-bookworm sh -c 'apt-get update -qq >/dev/null 2>&1; apt-cache policy chromium' \
+            | awk '/Candidate:/{print $2; exit}')
+          nodriver=$(curl -fsSL https://pypi.org/pypi/nodriver/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')
+          current_chromium=$(sed -n 's/^ARG CHROMIUM_VERSION=//p' tools/browser-nd/Dockerfile)
+          current_nodriver=$(sed -n 's/^nodriver==//p' tools/browser-nd/requirements.txt)
+          test -n "$chromium" && test -n "$nodriver" || { echo "could not look up the versions"; exit 1; }
+          echo "chromium=$chromium" >> "$GITHUB_OUTPUT"
+          echo "nodriver=$nodriver" >> "$GITHUB_OUTPUT"
+          if [ "$chromium" = "$current_chromium" ] && [ "$nodriver" = "$current_nodriver" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"; echo "Nothing new: Chromium $chromium, nodriver $nodriver"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"; echo "Candidate: Chromium $current_chromium -> $chromium, nodriver $current_nodriver -> $nodriver"
+          fi
+
+      - name: Pin the candidate versions
+        if: steps.versions.outputs.changed == 'true'
+        run: |
+          sed -i "s/^ARG CHROMIUM_VERSION=.*/ARG CHROMIUM_VERSION=${{ steps.versions.outputs.chromium }}/" tools/browser-nd/Dockerfile
+          sed -i "s/^nodriver==.*/nodriver==${{ steps.versions.outputs.nodriver }}/" tools/browser-nd/requirements.txt
+          git diff --stat
+
+      - name: Build the candidate, with a fresh template profile
+        if: steps.versions.outputs.changed == 'true'
+        run: docker build -t "$CANDIDATE" tools/browser-nd
+
+      - name: Start the candidate beside the running stack
+        if: steps.versions.outputs.changed == 'true'
+        run: |
+          docker rm -f browser-candidate >/dev/null 2>&1 || true
+          docker run -d --name browser-candidate --network llmlynx_tools \
+            -e MCP_AUTH_TOKEN=candidate -e EGRESS_PROXY=http://egress:3128 \
+            -p 127.0.0.1:18791:8080 \
+            --security-opt seccomp="$PWD/tools/browser-nd/seccomp_profile.json" \
+            --tmpfs /profiles:size=1g,uid=10001,gid=10001 --shm-size 1g --memory 4g --init "$CANDIDATE"
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:18791/health && break; sleep 2; done
+
+      # The checks run in a container with Python, as the server has none of its own; host
+      # networking reaches the running container and the candidate on 127.0.0.1
+      - name: Run the site list and the fingerprint checks against both
+        if: steps.versions.outputs.changed == 'true'
+        run: |
+          set -a; . "$DEPLOY_DIR/.env"; set +a
+          mkdir -p results
+          docker run --rm --network host --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD/tools/browser-nd/scripts:/scripts:ro" -v "$PWD/results:/results" -w /results \
+            python:3.13-slim-bookworm sh -c "pip install --quiet --no-cache-dir httpx==0.29.0 \
+              && python /scripts/sitecheck.py http://127.0.0.1:${BROWSER_MCP_PORT:-8791}/mcp $BROWSER_MCP_TOKEN --out running.json --fingerprints fingerprints/running \
+              && python /scripts/sitecheck.py http://127.0.0.1:18791/mcp candidate --out candidate.json --fingerprints fingerprints/candidate \
+              && python /scripts/sitecheck.py --compare running.json candidate.json"
+
+      - name: Keep the results
+        if: always() && steps.versions.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-update-${{ github.run_number }}
+          path: results/
+
+      - name: Stop the candidate
+        if: always()
+        run: docker rm -f browser-candidate >/dev/null 2>&1 || true
+
+      - name: Commit the new versions to main
+        if: steps.versions.outputs.changed == 'true'
+        run: |
+          git config user.name "browser-update"
+          git config user.email "browser-update@users.noreply.github.com"
+          git add tools/browser-nd/Dockerfile tools/browser-nd/requirements.txt
+          git commit -m "browser: Chromium ${{ steps.versions.outputs.chromium }}, nodriver ${{ steps.versions.outputs.nodriver }}"
+          git push origin HEAD:main
