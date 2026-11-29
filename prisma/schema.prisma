@@ -126,9 +126,31 @@ model MessageAttachment {
   // part: { [hash]: { flagged, score } }. Only untrusted files are scanned, when they are read
   scans     Json?
   createdAt DateTime @default(now())
+  // Its smaller copies for the chat view (see server/files/variants.ts)
+  variants  AttachmentVariant[]
 
   @@index([messageId])
   @@index([parentId])
+}
+
+// A smaller copy of an image attachment, as the chat view shows it: "thumb"
+// for thumbnails and cards, "view" for an image shown in the chat (see
+// server/files/variants.ts). Made the first time it is asked for, and kept, so
+// that opening a chat with many images never serves the originals again. The
+// bytes come last: SQLite reads the columns before them without passing over
+// the blob.
+model AttachmentVariant {
+  attachmentId String
+  attachment   MessageAttachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+  kind         String   // "thumb" | "view"
+  mimeType     String
+  width        Int
+  height       Int
+  size         Int      // bytes of data
+  createdAt    DateTime @default(now())
+  data         Bytes
+
+  @@id([attachmentId, kind])
 }
 
 // A file the user attached in the composer and has not sent yet (a draft). It

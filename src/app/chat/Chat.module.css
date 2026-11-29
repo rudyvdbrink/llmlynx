@@ -671,6 +671,13 @@
 /* A long label is cut off rather than wrapping the status line */
 .thinkingStatus { max-width: 100%; }
 
+/* In the messages' place while a conversation is being opened: only shows when that takes a moment */
+.opening { animation: openingAppear 0s linear 300ms both; }
+@keyframes openingAppear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 /* A tool call between the reasoning: icon, label, and a screenshot's thumbnail
    below the label. A little brighter than the reasoning, as a marker in it. */
 .toolStep {

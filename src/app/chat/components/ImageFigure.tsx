@@ -38,7 +38,7 @@ export default function ImageFigure({ node }: ComponentProps<"figure"> & ExtraPr
     <>
       <figure className={styles.imageFigure}>
         {item.file ? (
-          <ImageButton file={item.file} alt={item.alt} className={styles.figureImage} />
+          <ImageButton file={item.file} alt={item.alt} size="view" className={styles.figureImage} />
         ) : (
           <ImagePlaceholder alt={item.alt} className={styles.figurePlaceholder} />
         )}

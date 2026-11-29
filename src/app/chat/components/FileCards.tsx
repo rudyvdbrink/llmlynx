@@ -4,7 +4,7 @@ import { useState } from "react";
 import styles from "../Chat.module.css";
 import ImageViewer, { type ViewerImage } from "./ImageViewer";
 import { CodeFileIcon, DownloadIcon, ExternalLinkIcon, FileIcon, ImageIcon, SheetIcon, SlidesIcon } from "@/components/icons";
-import { baseName, extensionOf, fileKind, formatSize, isHtml, isInlineImage, isSvg, typeLabel, type FileCard } from "@/lib/files";
+import { attachmentUrl, baseName, extensionOf, fileKind, formatSize, isHtml, isInlineImage, isSvg, typeLabel, type FileCard } from "@/lib/files";
 
 /** An icon for the kind of file: a sheet, slides, an image, code, or a page of text. */
 export function TypeIcon({ name, className }: { name: string; className?: string }) {
@@ -51,7 +51,7 @@ export function HtmlFrame({ id, title, className }: { id: string; title: string;
 
 /**
  * The files of a message: those the user attached, or those an agent made or
- * shared. Images and SVG show in the chat, and a click shows them big in an
+ * shared. Images and SVG show in the chat, as thumbnails, and a click shows them big in an
  * ImageViewer, which goes through the message's images in turn; HTML shows in a sandboxed frame, with a button that opens it full size;
  * text and code are cards that show the file in the sandbox panel, with a
  * button that downloads it (they download where the chat has no such panel);
@@ -61,10 +61,10 @@ export function HtmlFrame({ id, title, className }: { id: string; title: string;
  * images in a viewer of its own (see Reply.tsx).
  */
 export default function FileCards({ files, onOpenImage }: { files: FileCard[]; onOpenImage?: (id: string) => void }) {
-  // The images, in order, and which one the viewer shows
+  // The images, in order, as their originals at full size for the viewer (the cards show thumbnails), and which one it shows
   const images: (ViewerImage & { id: string })[] = files.filter(isImage).map((file) => ({
     id: file.id,
-    src: file.url ?? `/api/attachments/${file.id}`,
+    src: file.url ?? attachmentUrl(file.id),
     name: baseName(file.name),
   }));
   const [viewing, setViewing] = useState<number | null>(null);
@@ -75,8 +75,8 @@ export default function FileCards({ files, onOpenImage }: { files: FileCard[]; o
         <ImageViewer images={images} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
       )}
       {files.map((file) => {
-        const src = file.url ?? `/api/attachments/${file.id}`;
-        const download = file.url ?? `/api/attachments/${file.id}?download=1`;
+        const src = file.url ?? attachmentUrl(file.id);
+        const download = file.url ?? `${attachmentUrl(file.id)}?download=1`;
         const name = baseName(file.name);
         const meta = `${typeLabel(file.name)} · ${formatSize(file.size)}`;
         if (!file.url && isHtml(file.mimeType)) {
@@ -116,7 +116,7 @@ export default function FileCards({ files, onOpenImage }: { files: FileCard[]; o
                 }}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- an authenticated API image, not a static asset */}
-                <img src={src} alt={name} loading="lazy" />
+                <img src={file.url ?? attachmentUrl(file.id, "thumb")} alt={name} loading="lazy" />
               </a>
               <a className={styles.fileImageCaption} href={download} download={name} title={`Download ${name}`}>
                 <span className={styles.fileName}>{name}</span>

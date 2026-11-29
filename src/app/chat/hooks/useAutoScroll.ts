@@ -44,7 +44,7 @@ function messagesEnd(el: Element | null): number {
  * Keeps the end of the messages in view while a reply streams in, until the
  * user scrolls up, and again once they scroll back down to it. Each new reply
  * follows again. When the messages change
- * outside a reply (a conversation is opened), the page scrolls there once.
+ * outside a reply (a conversation is opened), the page jumps there once.
  * Returns a ref for an element at the end of the message list.
  */
 export function useAutoScroll(messages: unknown, isStreaming: boolean) {
@@ -55,7 +55,9 @@ export function useAutoScroll(messages: unknown, isStreaming: boolean) {
     // The render that ends a reply still belongs to it
     const replying = isStreaming || wasStreaming.current;
     wasStreaming.current = isStreaming;
-    if (!replying) window.scrollTo({ top: messagesEnd(endRef.current), behavior: "smooth" });
+    // A jump, not a smooth scroll: that would pass every image of a long chat through the
+    // viewport, and the browser would load them all on the way
+    if (!replying) window.scrollTo(0, messagesEnd(endRef.current));
   }, [messages, isStreaming]);
 
   useLayoutEffect(() => {

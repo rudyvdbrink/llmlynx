@@ -47,8 +47,12 @@ export default function CheckpointMarker({
   );
 }
 
-/** In a checkpoint's place when a compaction the user asked for could not be made: why. It is not stored. */
-export function CompactionFailed({ message }: { message: string }) {
+/**
+ * Why something the user asked for could not be done: a compaction, in the
+ * checkpoint's place, or opening a conversation, after the messages. It is
+ * not stored, and goes with the next message.
+ */
+export function FailureNote({ message }: { message: string }) {
   return (
     <div className={`${styles.toolStep} ${styles.checkpointFailed}`} role="alert">
       <WarningIcon className={styles.warnIcon} />

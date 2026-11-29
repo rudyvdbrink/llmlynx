@@ -256,11 +256,16 @@ export function useChat({
     setContext(fill);
   }, []);
 
+  /** Shows why something could not be done, such as opening a conversation, in a note after the messages. The next message takes it away. */
+  const noteFailure = useCallback((message: string) => {
+    setMessages((prev) => [...prev.filter((m) => !(m.role === "system" && !m.checkpoint)), { role: "system", content: "", error: message }]);
+  }, []);
+
   const reset = useCallback(() => {
     abortRef.current?.abort();
     setMessages([]);
     setContext(null);
   }, []);
 
-  return { messages, isStreaming, replyStatus, toolsDone, context, send, compact, undoCompact, cancel, loadHistory, reset };
+  return { messages, isStreaming, replyStatus, toolsDone, context, send, compact, undoCompact, cancel, loadHistory, noteFailure, reset };
 }

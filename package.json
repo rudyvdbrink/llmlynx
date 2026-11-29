@@ -30,7 +30,8 @@
     "rehype-katex": "^7.0.1",
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.0",
-    "remark-math": "^6.0.0"
+    "remark-math": "^6.0.0",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/bcrypt": "^6.0.0",

@@ -121,6 +121,17 @@ export function isArtifact(mimeType: string): boolean {
   return isInlineImage(mimeType) || isSvg(mimeType) || isHtml(mimeType);
 }
 
+/**
+ * A smaller copy of an image, as /api/attachments/:id?size= serves it (see
+ * server/files/variants.ts): "thumb" for a thumbnail or a card, "view" for an
+ * image shown in a reply. The chat never shows an image small from its
+ * original, which can be many megabytes.
+ */
+export type ImageSize = "thumb" | "view";
+
+/** Where the chat gets the file `id`: as it is, or an image as its copy of `size`. */
+export const attachmentUrl = (id: string, size?: ImageSize) => `/api/attachments/${id}${size ? `?size=${size}` : ""}`;
+
 /** 1234567 -> "1.2 MB" */
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
