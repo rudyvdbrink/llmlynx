@@ -32,11 +32,12 @@ export const DISPLAY_MESSAGE_SELECT = {
   toolName: true,
   metadata: true,
   createdAt: true,
-  // Images made for the model from another attachment are not shown, nor what marks a deleted file
+  // Images made for the model from another attachment are not shown, nor what marks a deleted file.
+  // Not ordered here: with more than 999 messages, Prisma 6.19 on SQLite panics on a nested orderBy
+  // (see attachmentsOf)
   attachments: {
     where: { parentId: null, deleted: false },
-    select: { id: true, name: true, mimeType: true, size: true },
-    orderBy: { createdAt: "asc" },
+    select: { id: true, name: true, mimeType: true, size: true, createdAt: true },
   },
 } satisfies Prisma.MessageSelect;
 
@@ -44,9 +45,12 @@ type Row = Prisma.MessageGetPayload<{ select: typeof DISPLAY_MESSAGE_SELECT }>;
 
 type DisplayRow = ConversationWithMessages["messages"][number];
 
+/** The attachments of a row, oldest first: files attached together, in the order they were attached. */
+const attachmentsOf = (row: Row) => [...row.attachments].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
 /** The named attachments (files) of a row; a screenshot has no name. */
 const filesOf = (row: Row): FileCard[] =>
-  row.attachments.flatMap((a) => (a.name ? [{ id: a.id, name: a.name, mimeType: a.mimeType, size: a.size ?? 0 }] : []));
+  attachmentsOf(row).flatMap((a) => (a.name ? [{ id: a.id, name: a.name, mimeType: a.mimeType, size: a.size ?? 0 }] : []));
 
 /** What the security checks found in a tool step's result, as stored in its metadata. */
 function storedSecurity(value: unknown): StepSecurity | null {
@@ -158,7 +162,7 @@ export function toDisplayMessages(rows: Row[], cards: Map<string, FileCard> = ne
     const approval = storedApproval(meta.approval);
     const known = reply.trace.some((item) => item.kind === "tool" && item.step.id === row.toolCallId);
     if (!known || !row.toolCallId) continue;
-    const screenshot = row.attachments.find((a) => !a.name);
+    const screenshot = attachmentsOf(row).find((a) => !a.name);
     reply.trace = upsertToolStep(reply.trace, {
       id: row.toolCallId,
       state: meta.error === true ? "error" : "done",
