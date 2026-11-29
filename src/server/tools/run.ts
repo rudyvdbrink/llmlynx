@@ -10,7 +10,7 @@ import type { Args, ToolCallContext, ToolDefinition, ToolResult } from "./defini
 
 export type { ToolResult };
 
-// Images a model may get and the chat view may show; tools/browser sends JPEG
+// Images a model may get and the chat view may show; the browser server sends JPEG
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_IMAGE_BASE64 = 6 * 1024 * 1024;
 

@@ -82,6 +82,7 @@ function Reply({ msg, live, status }: { msg: DisplayMessage; live: boolean; stat
 
   const images = msg.imageFiles ?? NO_FILES;
   const { viewer, cards } = useMemo(() => replyImages([msg.content], images, msg.files ?? NO_FILES), [msg.content, images, msg.files]);
+  // The viewer shows the originals, at full size: the text shows smaller copies (see ImageButton)
   const viewerImages: (ViewerImage & { id: string })[] = useMemo(
     () => viewer.map(({ file, name }) => ({ id: file.id, src: imageSrc(file), name })),
     [viewer]

@@ -15,7 +15,7 @@ vi.mock("@/server/security/clamd", () => import("@/test/fakes"));
 
 const webRead = getToolDefinition("web_read")!;
 const webSearch = getToolDefinition("web_search")!;
-const screenshot = getToolDefinition("web_screenshot")!;
+const screenshot = getToolDefinition("browser_screenshot")!;
 const readFile = getToolDefinition("read_file")!;
 
 let events: SecurityEventInput[];

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./Chat.module.css";
 import AppShell from "@/components/AppShell";
 import { useProviderModels } from "@/hooks/useModelCatalog";
@@ -17,6 +17,9 @@ import MessageList from "./components/MessageList";
 import Composer from "./components/Composer";
 import SandboxPanel from "./components/sandbox/SandboxPanel";
 import { SHOW_FILE_EVENT } from "./components/FileCards";
+
+// What the chat says when a conversation could not be opened
+const OPEN_FAILED = "The chat could not be opened. Check your connection and try again.";
 
 export default function ChatClientPage({
   user,
@@ -56,27 +59,42 @@ export default function ChatClientPage({
   } = useConversations(selection, setSelection);
 
   // Chat state (messages + streaming)
-  const { messages, isStreaming, replyStatus, toolsDone, context, send, compact, undoCompact, cancel, loadHistory, reset } = useChat({
+  const { messages, isStreaming, replyStatus, toolsDone, context, send, compact, undoCompact, cancel, loadHistory, noteFailure, reset } = useChat({
     selection,
     ensureConversation,
     refreshConversations,
     setLiveCost: conversationList.setLiveCost,
   });
 
+  // A conversation is being opened: the chat says so in place of the messages
+  const [opening, setOpening] = useState(false);
+  // Which open is the latest: an earlier one that finishes after it shows nothing
+  const opens = useRef(0);
+  // Opens the conversation `id` in the chat, or says that it could not be opened
+  const open = useCallback(
+    async (id: string) => {
+      const count = ++opens.current;
+      setOpening(true);
+      try {
+        const opened = await openConversation(id);
+        if (count === opens.current) loadHistory(opened.messages, opened.context);
+      } catch {
+        if (count === opens.current) noteFailure(OPEN_FAILED);
+      } finally {
+        if (count === opens.current) setOpening(false);
+      }
+    },
+    [openConversation, loadHistory, noteFailure]
+  );
+
   // Opens the conversation picked in the sidebar on another page (/chat?conversation=<id>),
   // and takes it out of the address, which does not follow the open conversation
   useEffect(() => {
     if (!initialConversationId) return;
-    let cancelled = false;
     window.history.replaceState(null, "", "/chat");
-    openConversation(initialConversationId).then(
-      (opened) => !cancelled && loadHistory(opened.messages, opened.context),
-      () => {}
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [initialConversationId, openConversation, loadHistory]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is the external system this follows, and the chat says at once that it is opening
+    open(initialConversationId);
+  }, [initialConversationId, open]);
 
   // The agents and account pages link back to this conversation
   useEffect(() => rememberChat(activeConversationId), [activeConversationId]);
@@ -124,18 +142,13 @@ export default function ChatClientPage({
   // Handlers bridging conversations <> chat
   async function handleOpenConversation(id: string) {
     if (isStreaming) return;
-    try {
-      const opened = await openConversation(id);
-      loadHistory(opened.messages, opened.context);
-    } catch {
-      // ignore
-    }
+    await open(id);
   }
 
   /** The user's last compaction is taken back: the chat shows the conversation as it is stored then. */
   async function handleUndoCompact() {
     if (isStreaming || !activeConversationId) return;
-    if (await undoCompact(activeConversationId)) await handleOpenConversation(activeConversationId);
+    if (await undoCompact(activeConversationId)) await open(activeConversationId);
   }
 
   function handleNewConversation() {
@@ -181,6 +194,7 @@ export default function ChatClientPage({
           messages={messages}
           isStreaming={isStreaming}
           replyStatus={replyStatus}
+          opening={opening}
           onUndoCompact={handleUndoCompact}
         />
         <div ref={dockRef} className={styles.composerDock}>

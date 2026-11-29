@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "../Chat.module.css";
 import { CheckIcon, ChevronRightIcon, FileIcon, GitBranchIcon, GlobeIcon, PackageIcon, SpannerIcon, TerminalIcon, WarningIcon } from "@/components/icons";
 import type { ToolIcon } from "@/lib/agentTools";
+import { attachmentUrl } from "@/lib/files";
 import type { ApprovalDecision, PauseDecision, StepSecurity, ToolStep } from "@/lib/types";
 
 /**
@@ -131,13 +132,13 @@ export default function ToolLine({ step }: { step: ToolStep }) {
       {step.attachmentId && (
         <a
           className={styles.toolShot}
-          href={`/api/attachments/${step.attachmentId}`}
+          href={attachmentUrl(step.attachmentId)}
           target="_blank"
           rel="noopener"
           aria-label={`Open the screenshot: ${step.label}`}
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- an authenticated API image, not a static asset */}
-          <img src={`/api/attachments/${step.attachmentId}`} alt="" loading="lazy" />
+          <img src={attachmentUrl(step.attachmentId, "thumb")} alt="" loading="lazy" />
         </a>
       )}
       {approving && (

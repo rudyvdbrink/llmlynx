@@ -12,7 +12,8 @@ const SWIPE_PX = 50;
 
 /**
  * The images of a message shown big, one at a time, over the page, which
- * darkens behind them. A click beside the image, the close button or Escape
+ * darkens behind them. Each is the original file, at full size, not the
+ * smaller copy the chat shows in its place. A click beside the image, the close button or Escape
  * closes it. With more than one image, the arrows beside it, the arrow keys
  * and a swipe go to the previous or next one, round at the ends. `onClose`
  * runs once the dialog has closed, after which the browser gives the focus

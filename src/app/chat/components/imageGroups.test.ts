@@ -23,14 +23,18 @@ function render(markdown: string, live = false): string {
 
 const carousels = (html: string) => html.match(/aria-roledescription="carousel"/g)?.length ?? 0;
 const slides = (html: string) => html.match(/aria-roledescription="slide"/g)?.length ?? 0;
-const images = (html: string) => [...html.matchAll(/<img src="\/api\/attachments\/(\w+)"/g)].map((m) => m[1]);
+// The ids of the image files shown, and with the size each is shown in: "view" for an image on its own, "thumb" for a thumbnail
+const images = (html: string) => [...html.matchAll(/<img src="\/api\/attachments\/(\w+)\?size=(?:thumb|view)"/g)].map((m) => m[1]);
+const sizes = (html: string) => [...html.matchAll(/<img src="\/api\/attachments\/(\w+)\?size=(thumb|view)"/g)].map((m) => `${m[1]}:${m[2]}`);
 
 describe("images in a reply's text", () => {
   it("shows an image that stands alone with its caption", () => {
     const html = render("Here it is:\n\n![The first](a.png)\n\nNice.");
     expect(carousels(html)).toBe(0);
     expect(images(html)).toEqual(["a"]);
-    expect(html).toMatch(/<figure[^>]*><a[^>]*><img src="\/api\/attachments\/a" alt="The first"[^>]*><\/a><figcaption[^>]*>The first<\/figcaption><\/figure>/);
+    expect(html).toMatch(/<figure[^>]*><a[^>]*><img src="\/api\/attachments\/a\?size=view" alt="The first"[^>]*><\/a><figcaption[^>]*>The first<\/figcaption><\/figure>/);
+    // A click opens the original
+    expect(html).toMatch(/<a[^>]*href="\/api\/attachments\/a"/);
     expect(html).not.toMatch(/<p><figure/);
   });
 
@@ -39,7 +43,7 @@ describe("images in a reply's text", () => {
     expect(carousels(html)).toBe(1);
     expect(slides(html)).toBe(3);
     // Each image in its slide, then a thumbnail of each, with the first one current
-    expect(images(html)).toEqual(["a", "b", "c", "a", "b", "c"]);
+    expect(sizes(html)).toEqual(["a:view", "b:view", "c:view", "a:thumb", "b:thumb", "c:thumb"]);
     expect(html.match(/aria-label="Image \d: [^"]+" aria-current="(true|false)"/g)).toEqual([
       'aria-label="Image 1: one" aria-current="true"',
       'aria-label="Image 2: two" aria-current="false"',
@@ -67,12 +71,12 @@ describe("images in a reply's text", () => {
   it("shows an image within a line of text in that line", () => {
     const html = render("The logo ![small](a.png) is here.");
     expect(carousels(html)).toBe(0);
-    expect(html).toMatch(/<p>The logo <a[^>]*><img src="\/api\/attachments\/a"[^>]*><\/a> is here\.<\/p>/);
+    expect(html).toMatch(/<p>The logo <a[^>]*><img src="\/api\/attachments\/a\?size=thumb"[^>]*><\/a> is here\.<\/p>/);
   });
 
   it("shows an image in a table cell", () => {
     const html = render("| Name | Picture |\n|---|---|\n| A | ![a](a.png) |");
-    expect(html).toMatch(/<td><a[^>]*><img src="\/api\/attachments\/a"/);
+    expect(html).toMatch(/<td><a[^>]*><img src="\/api\/attachments\/a\?size=thumb"/);
   });
 
   it("shows images side by side in a table cell as a carousel in that cell", () => {

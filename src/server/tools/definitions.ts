@@ -11,6 +11,7 @@ import type { ExpectedVersion } from "@/server/files/store";
 import type { SecuritySession } from "@/server/security/engine";
 import type { ToolServerId } from "./config";
 import { checkStart, checkUrl, shortUrl, shorten, toInteger, urlParameter } from "./args";
+import { BROWSER_TOOLS } from "./browserTools";
 import { CODE_TOOLS } from "./codeTools";
 import { FILE_TOOLS } from "./fileTools";
 import type { ToolFile, ToolImage } from "./mcp";
@@ -130,7 +131,6 @@ export type ToolDefinition = ToolBase &
   );
 
 const MAX_QUERY_LENGTH = 400;
-const MAX_SECTION = 10;
 const TIME_RANGES = ["day", "week", "month", "year"];
 
 /**
@@ -250,73 +250,9 @@ const WEB_TOOLS: ToolDefinition[] = [
       return withoutImages(text) + more;
     },
   },
-  {
-    name: "web_read_rendered",
-    icon: AGENT_TOOL_INFO.web_read_rendered.icon,
-    description:
-      "Open a web page in a real browser, scroll through it, and read the text it shows, with its links. " +
-      "Slower than reading the page directly; use it for pages that build their content with JavaScript " +
-      "or load it while scrolling.",
-    parameters: {
-      type: "object",
-      properties: { url: urlParameter, start: startParameter },
-      required: ["url"],
-    },
-    server: "browser",
-    needs: ["tools"],
-    timeoutMs: 60_000,
-    effects: { untrustedOutput: true, exec: false },
-    label(args, state) {
-      const page = shortUrl(args.url);
-      if (state === "running") return `Reading ${page} in a browser`;
-      return state === "done" ? `Read ${page} in a browser` : `Could not read ${page} in a browser`;
-    },
-    toMcpCall(args, textBudget) {
-      const url = checkUrl(args.url);
-      if ("error" in url) return url;
-      const start = checkStart(args.start);
-      if ("error" in start) return start;
-      return { name: "browser_read", arguments: { url: url.url, start: start.start, maxChars: textBudget } };
-    },
-  },
-  {
-    name: "web_screenshot",
-    icon: AGENT_TOOL_INFO.web_screenshot.icon,
-    description:
-      "Open a web page in a real browser and look at a screenshot of one screen of it. Use it when the " +
-      "layout, images or charts matter, or for content that only shows in a browser. Section 1 is the top " +
-      "of the page; each next section is one screen further down, and content that loads on scroll appears.",
-    parameters: {
-      type: "object",
-      properties: {
-        url: urlParameter,
-        section: { type: "integer", description: `Which screen of the page, 1 to ${MAX_SECTION}. Default 1` },
-      },
-      required: ["url"],
-    },
-    server: "browser",
-    needs: ["tools", "vision"],
-    timeoutMs: 60_000,
-    effects: { untrustedOutput: true, exec: false },
-    label(args, state) {
-      const section = toInteger(args.section);
-      const where = shortUrl(args.url) + (section && section > 1 ? `, section ${section}` : "");
-      if (state === "running") return `Taking a screenshot of ${where}`;
-      return state === "done" ? `Took a screenshot of ${where}` : `Could not take a screenshot of ${where}`;
-    },
-    toMcpCall(args) {
-      const url = checkUrl(args.url);
-      if ("error" in url) return url;
-      const section = toInteger(args.section);
-      if (section === null || (section !== undefined && (section < 1 || section > MAX_SECTION))) {
-        return { error: `section must be a whole number from 1 to ${MAX_SECTION}.` };
-      }
-      return { name: "browser_screenshot", arguments: { url: url.url, section: section ?? 1 } };
-    },
-  },
 ];
 
-export const TOOL_DEFINITIONS: ToolDefinition[] = [...WEB_TOOLS, ...FILE_TOOLS, ...CODE_TOOLS, ...SANDBOX_TOOLS, ...MEMORY_TOOLS];
+export const TOOL_DEFINITIONS: ToolDefinition[] = [...WEB_TOOLS, ...BROWSER_TOOLS, ...FILE_TOOLS, ...CODE_TOOLS, ...SANDBOX_TOOLS, ...MEMORY_TOOLS];
 
 /** The tools in the format of the `tools` request field, which Ollama, Chat Completions and OpenRouter share. */
 export function toFunctionTools(tools: ToolDefinition[]) {

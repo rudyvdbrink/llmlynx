@@ -1,0 +1,24 @@
+# The site list the update workflow runs against the running image and a candidate
+# (tools/browser-nd/scripts/sitecheck.py): one URL per line, then its tags, separated by
+# spaces. Tags say what the URL tests: banner, challenge, search, download, scroll, adblock.
+# Put the sites your agents actually use here; a site that gets worse on a candidate blocks it.
+https://example.com/ plain
+https://en.wikipedia.org/wiki/Lynx plain
+https://www.bbc.com/news banner
+https://www.theguardian.com/international banner
+https://duckduckgo.com/?q=lynx search
+https://www.bing.com/search?q=lynx search
+https://news.ycombinator.com/ plain
+https://github.com/ultrafunkamsterdam/nodriver plain
+https://nowsecure.nl/ challenge
+https://www.scrapingcourse.com/cloudflare-challenge challenge
+https://httpbin.org/response-headers?Content-Disposition=attachment%3B%20filename%3Dtest.json download
+https://www.reddit.com/r/programming/ scroll
+https://old.reddit.com/r/programming/ plain
+https://stackoverflow.com/questions/tagged/python plain
+https://www.amazon.com/s?k=lynx+plush banner
+https://www.zillow.com/ challenge
+https://www.imdb.com/title/tt0110912/ plain
+https://www.nytimes.com/ banner
+https://www.linkedin.com/ challenge
+https://www.youtube.com/results?search_query=lynx scroll

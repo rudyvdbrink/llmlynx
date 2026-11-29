@@ -39,7 +39,7 @@ const MIN_SAVED_CHARS = 80;
 const MAX_ARGUMENT_CHARS = 400;
 
 const FILE_WRITERS = ["create_file", "edit_file", "edit_files", "create_document", "create_spreadsheet"];
-const PAGE_READERS = ["web_read", "web_read_rendered"];
+const PAGE_READERS = ["web_read", "browser_open", "browser_read"];
 
 /** The ways back to a cleared result that the model has now. */
 export type Recall = {

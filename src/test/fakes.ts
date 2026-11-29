@@ -79,6 +79,9 @@ export const fakes = {
   git: {} as FakeGit, // what the next code_git does
   gits: [] as { chat: string; argv: string[]; folder: string; files: string[]; git: string | null }[], // what code_git got
   downloads: new Map<string, { type: string; data: string | Buffer }>(), // what browser_fetch gives for a URL
+  openUrl: "" as string, // the page browser_open opened last
+  browserArgs: [] as Record<string, unknown>[], // the arguments of every call to the browser server
+  clickDownload: null as null | { name: string; type: string; data: string | Buffer }, // what the next browser_click downloads
   reset() {
     Object.assign(fakes, {
       guard: "up",
@@ -90,6 +93,9 @@ export const fakes = {
       conversionsStopped: 0,
       webCalls: [],
       pages: new Map(),
+      openUrl: "",
+      browserArgs: [],
+      clickDownload: null,
       searchResults: "No results.",
       convertGate: null,
       clamdGate: null,
@@ -235,19 +241,38 @@ export async function callMcpTool(
   }
   if (name === "code_forget") return output("Removed.");
   fakes.webCalls.push(name);
+  if (name.startsWith("browser_") || name === "session_end" || name === "user_end") fakes.browserArgs.push({ name, ...args });
   if (name === "browser_fetch") {
     const file = fakes.downloads.get(String(args.url));
     if (!file) return output("The server answered with status 404.", { isError: true });
     const fileName = String(args.url).split("/").pop() || "download";
-    const about = { url: args.url, status: 200, type: file.type, name: fileName, size: Buffer.byteLength(file.data) };
+    const about = { url: args.url, status: 200, type: file.type, name: fileName, size: Buffer.byteLength(file.data), via: "direct" };
     return output(JSON.stringify(about), {
       files: [{ name: fileName, mimeType: file.type, data: Buffer.from(file.data).toString("base64") }],
     });
   }
   if (name === "web_url_read") return output(fakes.pages.get(String(args.url)) ?? "Nothing here.");
   if (name === "searxng_web_search") return output(fakes.searchResults);
-  if (name === "browser_read") return output(fakes.pages.get(String(args.url)) ?? "Nothing here.");
-  if (name === "browser_screenshot") return output("", { images: [{ mimeType: "image/jpeg", data: SCREENSHOT }] });
+  // The browsing tools act on the page browser_open opened last; a page's text stands in for its snapshot
+  const snapshot = () => `Title: Page\nURL: ${fakes.openUrl}\n\n${fakes.pages.get(fakes.openUrl) ?? "Nothing here."}`;
+  if (name === "browser_open") {
+    fakes.openUrl = String(args.url);
+    return output(snapshot());
+  }
+  if (["browser_snapshot", "browser_click", "browser_type", "browser_key", "browser_scroll", "browser_back"].includes(name)) {
+    if (!fakes.openUrl) return output("No page is open in the browser. Open one with browser_open first.", { isError: true });
+    const download = name === "browser_click" ? fakes.clickDownload : null;
+    if (download) {
+      fakes.clickDownload = null;
+      return output(`${snapshot()}\nDownloaded: ${download.name} (${Buffer.byteLength(download.data)} B)`, {
+        files: [{ name: download.name, mimeType: download.type, data: Buffer.from(download.data).toString("base64") }],
+      });
+    }
+    return output(snapshot());
+  }
+  if (name === "browser_read") return output(fakes.pages.get(fakes.openUrl) ?? "Nothing here.");
+  if (name === "browser_screenshot") return output(`Title: Page\nURL: ${fakes.openUrl}`, { images: [{ mimeType: "image/jpeg", data: SCREENSHOT }] });
+  if (name === "session_end" || name === "user_end") return output("ended");
   throw new Error(`The tests have no stand-in for the tool ${name}`);
 }
 

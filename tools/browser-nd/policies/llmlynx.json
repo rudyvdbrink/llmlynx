@@ -1,0 +1,11 @@
+{
+  "ExtensionInstallForcelist": ["ddkjiahejlhfcafbddmgiahcphecmpfh;https://clients2.google.com/service/update2/crx"],
+  "BlockThirdPartyCookies": true,
+  "DefaultNotificationsSetting": 2,
+  "PasswordManagerEnabled": false,
+  "SyncDisabled": true,
+  "MetricsReportingEnabled": false,
+  "PromptForDownloadLocation": false,
+  "BrowserSignin": 0,
+  "3rdparty": {"extensions": {"ddkjiahejlhfcafbddmgiahcphecmpfh": {"noFiltering": []}}}
+}

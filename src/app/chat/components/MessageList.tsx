@@ -5,22 +5,45 @@ import styles from "../Chat.module.css";
 import MarkdownMessage from "./MarkdownMessage";
 import FileCards from "./FileCards";
 import Reply from "./Reply";
-import CheckpointMarker, { CompactionFailed } from "./CheckpointMarker";
+import CheckpointMarker, { FailureNote } from "./CheckpointMarker";
 import { useAutoScroll } from "../hooks/useAutoScroll";
 import type { DisplayMessage, ReplyStatus } from "@/lib/types";
 
+/**
+ * The messages of the conversation, or, while one is being opened
+ * (`opening`), a note that says so in their place, which only shows when
+ * opening takes a moment.
+ */
 function MessageList({
   messages,
   isStreaming,
   replyStatus,
+  opening,
   onUndoCompact,
 }: {
   messages: DisplayMessage[];
   isStreaming: boolean;
   replyStatus: ReplyStatus | null;
+  opening: boolean;
   onUndoCompact: () => void; // takes the user's last compaction back
 }) {
   const endRef = useAutoScroll(messages, isStreaming);
+
+  if (opening) {
+    return (
+      <section className={styles.messages} aria-label="Chat messages">
+        <div className={`${styles.messageRow} ${styles.bot} ${styles.opening}`}>
+          <div className={styles.thinking}>
+            <div className={styles.thinkingStatus} role="status">
+              <span className={styles.spinner} aria-hidden="true" />
+              Opening the chat…
+            </div>
+          </div>
+        </div>
+        <div ref={endRef} />
+      </section>
+    );
+  }
 
   return (
     <section className={styles.messages} aria-live="polite" aria-label="Chat messages">
@@ -33,7 +56,7 @@ function MessageList({
                 {msg.checkpoint ? (
                   <CheckpointMarker checkpoint={msg.checkpoint} onUndo={isStreaming ? undefined : onUndoCompact} />
                 ) : (
-                  <CompactionFailed message={msg.error ?? ""} />
+                  <FailureNote message={msg.error ?? ""} />
                 )}
               </div>
             </div>

@@ -74,7 +74,7 @@ export default function Carousel({ items }: { items: CarouselItem[] }) {
         {items.map((item, i) => (
           <div key={i} className={styles.carouselSlide} role="group" aria-roledescription="slide" aria-label={`${i + 1} of ${count}`}>
             {item.file ? (
-              <ImageButton file={item.file} alt={item.alt} className={styles.carouselImage} />
+              <ImageButton file={item.file} alt={item.alt} size="view" className={styles.carouselImage} />
             ) : (
               <ImagePlaceholder alt={item.alt} className={styles.carouselPlaceholder} />
             )}
@@ -112,7 +112,7 @@ export default function Carousel({ items }: { items: CarouselItem[] }) {
           >
             {item.file ? (
               // eslint-disable-next-line @next/next/no-img-element -- an authenticated API image, not a static asset
-              <img src={imageSrc(item.file)} alt="" loading="lazy" draggable={false} />
+              <img src={imageSrc(item.file, "thumb")} alt="" loading="lazy" draggable={false} />
             ) : (
               <span className={`${styles.imagePlaceholder} ${styles.carouselThumbEmpty}`} />
             )}
