@@ -81,6 +81,14 @@ const RETRY_NOTE =
   "[Your last reply had a tool call that could not be read. Write it again in the tool call format, " +
   "with every tag closed, such as each parameter before the function.]";
 
+// Added to the last message when the model gets a second try after a turn
+// that said nothing and called nothing. A model that wrote its call as text
+// in its thinking ends such a turn, so the note says where a call belongs.
+const EMPTY_TURN_NOTE =
+  "[Your last reply was empty: you gave no answer and called no tool. A tool call counts only when you make it " +
+  "as a tool call; one written as text, in your thinking or your answer, does nothing. Carry on now: make the " +
+  "call you meant to make, or write your answer.]";
+
 /**
  * Whether Ollama has `model` in memory, ready for a chat with `options`, and
  * the context window it loaded it with, when it says. A model that is still
@@ -268,25 +276,38 @@ export function streamOllamaChat(
       const ask = (messages: ViewMessage[]) => askOllama({ baseUrl, model, options }, messages, abort.signal);
 
       /**
-       * One request with the tools offered. When the model wrote a tool call Ollama
-       * cannot read, such as one with a parameter left open, it gets one more try:
-       * such a slip is seldom made twice.
+       * One request with the tools offered, with one more try when it comes to
+       * nothing: a tool call Ollama could not read, such as one with a
+       * parameter left open, or a turn with no answer and no call, which is
+       * how a model that wrote its call as text in its thinking ends. The
+       * reply would stop there with nothing to show and nothing to run, and
+       * the view keeps no step of such a turn, so its thinking is lost: the
+       * model is told what happened and asked again, as such a slip is seldom
+       * made twice.
        */
       async function toolTurn(conversation: OllamaMessage[]) {
         let streamedThinking = false;
-        try {
-          return await chatTurn(conversation, tools, () => (streamedThinking = true));
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          if (cancelled || !tools.length || !UNREADABLE_TOOL_CALL.test(message)) throw err;
-          console.warn(`${model} wrote a tool call Ollama could not read; asking again: ${message}`);
-          // The reasoning of the second try starts a paragraph of its own
+        // The reasoning of the second try starts a paragraph of its own
+        const again = (note: string) => {
           if (streamedThinking) {
             reply.appendReasoning("\n\n");
             send(JSON.stringify({ message: { role: "assistant", content: "", thinking: "\n\n" } }));
           }
-          return chatTurn(addToLastMessage(conversation, RETRY_NOTE), tools);
+          return chatTurn(addToLastMessage(conversation, note), tools);
+        };
+
+        let turn: Awaited<ReturnType<typeof chatTurn>>;
+        try {
+          turn = await chatTurn(conversation, tools, () => (streamedThinking = true));
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          if (cancelled || !tools.length || !UNREADABLE_TOOL_CALL.test(message)) throw err;
+          console.warn(`${model} wrote a tool call Ollama could not read; asking again: ${message}`);
+          return again(RETRY_NOTE);
         }
+        if (cancelled || turn.calls.length || turn.content.trim()) return turn;
+        console.warn(`${model} gave no answer and called no tool; asking again.`);
+        return again(EMPTY_TURN_NOTE);
       }
 
       try {

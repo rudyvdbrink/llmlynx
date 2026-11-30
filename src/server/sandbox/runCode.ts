@@ -300,14 +300,18 @@ async function keepResults(
   }
   for (const skipped of outcome.skipped) notes.push(`${skipped.path} was not kept: ${skipped.reason}.`);
 
-  let deletions = outcome.deleted;
+  // Deletions only free space, so they are kept even when the files of the run do not fit: that is
+  // how a run can make room in a sandbox that is already full (see room.ts).
+  const deletions = outcome.deleted;
   const sizes = kept.map((f) => ({ name: f.name, size: Buffer.byteLength(f.data, "base64") }));
   const full = roomError(current, sizes, deletions);
   let files = kept;
   if (full) {
-    notes.push(`None of the files of this run were kept: ${full}`);
+    notes.push(
+      `None of the files of this run were kept: ${full}` +
+        (deletions.length ? ` The files it deleted are gone, which made room.` : "")
+    );
     files = [];
-    deletions = [];
   }
 
   const existing = new Set(current.map((f) => f.name.toLowerCase()));
