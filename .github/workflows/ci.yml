@@ -1,0 +1,57 @@
+# Pre-merge gate: proves a change builds exactly as the deploy will build it,
+# before it can reach main. Runs on GitHub's own ARM64 runners (the same
+# architecture as the production server), never on the self-hosted runner, so
+# running PR code here is safe.
+#
+# Make "ci / build" and "ci / test" required checks on main (branch
+# protection), so a PR that would fail the deploy cannot be merged.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [development]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The same command as the deploy's "Build image" step, so it catches what the
+  # deploy would hit: a lockfile out of sync with package.json for Linux
+  # (npm ci), a failing next build, a broken tool image.
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Compose needs the generated secrets to read docker-compose.yml.
+      - name: Generate .env
+        run: node scripts/setup-env.mjs
+
+      - name: Build images
+        run: docker compose build
+
+  test:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run typecheck
+      - run: npm test
