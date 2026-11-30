@@ -21,6 +21,8 @@ const UNREADABLE = "XML syntax error on line 4: element <parameter> closed by </
 const thinking = { message: { role: "assistant", content: "", thinking: "Let me look." } };
 const answer = { message: { role: "assistant", content: "The answer." }, done: true };
 const call = { message: { role: "assistant", content: "", tool_calls: [{ function: { name: "web_search", arguments: { query: "x" } } }] } };
+// A turn that came to nothing: no answer and no tool call, as a model that wrote its call in its thinking ends one
+const empty = { message: { role: "assistant", content: "" }, done: true };
 
 type Answer = object[] | { status: number; body: object };
 
@@ -84,6 +86,25 @@ describe("a tool call Ollama cannot read", () => {
     expect(requests).toHaveLength(2);
     expect(lines.some((line) => line.tool)).toBe(false);
     expect(lines.filter((line) => line.error)).toEqual([{ error: `Ollama error: ${UNREADABLE}` }]);
+  });
+});
+
+describe("a turn with no answer and no tool call", () => {
+  it("is asked for once more, with a note, and the reply goes on", async () => {
+    const { lines, requests } = await chat([thinking, empty], [thinking, answer]);
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0].at(-1)?.content).toBe("Search for x");
+    expect(requests[1].at(-1)?.content).toMatch(/^Search for x\n\n\[Your last reply was empty/);
+    expect(lines.some((line) => line.error)).toBe(false);
+    // The reasoning of the second try starts a paragraph of its own
+    expect(lines.filter((line) => line.message?.thinking).map((line) => line.message.thinking)).toEqual(["Let me look.", "\n\n", "Let me look."]);
+  });
+
+  it("is asked for only once more: a second empty turn ends the reply, as it did before", async () => {
+    const { requests } = await chat([thinking, empty], [thinking, empty]);
+
+    expect(requests).toHaveLength(2);
   });
 });
 
