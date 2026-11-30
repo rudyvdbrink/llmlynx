@@ -1,9 +1,6 @@
 # LLMLYNX
 
-<p align="center" style="padding:16px;">
-  <img src="./public/logo_bg.png" width="256" alt="LLMLYNX Logo" />
-</p>
-
+https://github.com/user-attachments/assets/b35005a4-0cb8-457c-87dc-159acc767162
 
 ---
 
