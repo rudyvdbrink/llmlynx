@@ -112,7 +112,9 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
       "pytest or npm test. It runs in the sandbox folder, which holds the chat's files; files it writes there are " +
       "kept, in folders too, and every tool can use them by name afterwards. Each run is a new process: only files " +
       "survive it, not imports, variables or functions, so save what you need to a file. To run a file of the " +
-      "sandbox, use shell: python script.py. There is no network: download data with web_fetch first. Built in: " +
+      "sandbox, use shell: python script.py. Shell is also how you tidy the sandbox up: move, rename and delete " +
+      "files with mv old new, rm old and mkdir -p folder, and those changes are kept like any other. " +
+      "There is no network: download data with web_fetch first. Built in: " +
       "numpy, pandas, scipy, matplotlib, openpyxl, pillow and pytest for Python; install others with " +
       `install_packages. Limits: ${RUN_TIME}, ${RUN_MEMORY} of memory, 1 MB of output. The user does not see the files ` +
       "it saves: show an image in your reply with ![caption](name), and give a file with share_file. HTML pages cannot " +

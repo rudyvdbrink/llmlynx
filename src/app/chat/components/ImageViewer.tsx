@@ -14,10 +14,12 @@ const SWIPE_PX = 50;
  * The images of a message shown big, one at a time, over the page, which
  * darkens behind them. Each is the original file, at full size, not the
  * smaller copy the chat shows in its place. A click beside the image, the close button or Escape
- * closes it. With more than one image, the arrows beside it, the arrow keys
- * and a swipe go to the previous or next one, round at the ends. `onClose`
- * runs once the dialog has closed, after which the browser gives the focus
- * back to the image in the chat.
+ * closes it. Its name, which is its caption in the reply when it has one,
+ * shows below it. With more than one image, the arrows beside it, the arrow
+ * keys and a swipe go to the previous or next one, round at the ends; the
+ * arrows are bare chevrons, so that they hide as little of the image as they
+ * can. `onClose` runs once the dialog has closed, after which the browser
+ * gives the focus back to the image in the chat.
  */
 export default function ImageViewer({
   images,
@@ -75,14 +77,27 @@ export default function ImageViewer({
       <img className={styles.viewerImage} src={image.src} alt={image.name} draggable={false} />
       {many && (
         <>
-          <button type="button" className={`${styles.viewerButton} ${styles.viewerPrev}`} aria-label="Previous image" onClick={() => go(-1)}>
-            <ChevronLeftIcon size={22} />
+          <button
+            type="button"
+            className={`${styles.viewerButton} ${styles.viewerStep} ${styles.viewerPrev}`}
+            aria-label="Previous image"
+            onClick={() => go(-1)}
+          >
+            <ChevronLeftIcon size={28} />
           </button>
-          <button type="button" className={`${styles.viewerButton} ${styles.viewerNext}`} aria-label="Next image" onClick={() => go(1)}>
-            <ChevronRightIcon size={22} />
+          <button
+            type="button"
+            className={`${styles.viewerButton} ${styles.viewerStep} ${styles.viewerNext}`}
+            aria-label="Next image"
+            onClick={() => go(1)}
+          >
+            <ChevronRightIcon size={28} />
           </button>
         </>
       )}
+      <p className={styles.viewerCaption} title={image.name}>
+        {image.name}
+      </p>
       <button type="button" className={`${styles.viewerButton} ${styles.viewerClose}`} aria-label="Close" onClick={close}>
         <XIcon size={20} />
       </button>
