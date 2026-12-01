@@ -77,6 +77,9 @@ services:
       MCP_HTTP_ALLOWED_ORIGINS: http://127.0.0.1,http://localhost
       # The app connects once per tool call (default: 20 per minute); it limits users itself
       MCP_RATE_INIT_MAX: "300"
+      # How long it waits for SearXNG (default 10 s): TinEye, for reverse image search, may take 25.
+      # Web searches end sooner, when SearXNG's own engine timeouts do
+      SEARXNG_TIMEOUT_MS: "30000"
     ports:
       - 127.0.0.1:${SEARCH_MCP_PORT:-8790}:8080
     depends_on: [searxng]

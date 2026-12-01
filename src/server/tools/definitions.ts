@@ -160,6 +160,28 @@ function imageResults(text: string): string {
     .join("\n");
 }
 
+// SearXNG gives no reason when TinEye finds nothing, also when TinEye could not download the image
+const NO_COPIES =
+  "TinEye found no pages with this image. It finds copies of the same picture, also cropped, resized or edited, " +
+  "not pictures that only look alike. It also finds nothing when it cannot download the image: the URL must be a " +
+  "direct link to a public JPEG, PNG, GIF, BMP, TIFF or WebP file, and some sites refuse its downloads. A copy of " +
+  "the image on another site may work.";
+
+/**
+ * TinEye's matches from mcp-searxng's full format: per page its title (the
+ * image's file name there), URL, the date TinEye found it and the image's own
+ * URL. The empty descriptions go, and the lines about scores, engines and
+ * categories, as SearXNG's score only follows the order.
+ */
+function reverseImageResults(text: string): string {
+  if (/No results found/.test(text)) return NO_COPIES;
+  return text
+    .split("\n")
+    .filter((line) => !/^(Relevance Score|Engines|Category):/.test(line) && !/^Description:\s*$/.test(line))
+    .map((line) => line.replace(/^Image Source:/, "Image:").replace(/^Published Date: (\d{4}-\d\d-\d\d).*/, "Found: $1"))
+    .join("\n");
+}
+
 const startParameter = {
   type: "integer",
   description: "For long pages: the character to start reading at, as the previous result says. Default 0",
@@ -210,6 +232,44 @@ const WEB_TOOLS: ToolDefinition[] = [
     },
     finish(text, args) {
       return isImageSearch(args) ? imageResults(text) : text;
+    },
+  },
+  {
+    // SearXNG's TinEye engine, which searches by the URL in the query (see tools/searxng/settings.yml)
+    name: "reverse_image_search_by_url",
+    icon: AGENT_TOOL_INFO.reverse_image_search_by_url.icon,
+    description:
+      "Find the web pages that have a picture, by the URL of the image file: also copies that are cropped, resized or " +
+      "edited, with when each was found. Use it to find where an image comes from, its original, or where else it is " +
+      "used. It finds copies, not pictures that only look alike. The URL must be a direct link to a public image " +
+      "file, such as an image URL from search results or a page; files of this conversation have no URL.",
+    parameters: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "The full URL of the image file, starting with https:// or http://" },
+      },
+      required: ["url"],
+    },
+    server: "search",
+    needs: ["tools"],
+    // TinEye downloads the image first: SearXNG gives it 25 seconds
+    timeoutMs: 45_000,
+    effects: { untrustedOutput: true, exec: false },
+    label(args, state) {
+      const image = typeof args.url === "string" && args.url.trim() ? shortUrl(args.url) : "an image";
+      if (state === "running") return `Searching the web for copies of ${image}`;
+      return state === "done" ? `Searched the web for copies of ${image}` : `Could not search the web for copies of ${image}`;
+    },
+    toMcpCall(args) {
+      const url = checkUrl(args.url);
+      if ("error" in url) return url;
+      return {
+        name: "searxng_web_search",
+        arguments: { query: url.url, engines: "tineye", num_results: 10, result_detail: "full" },
+      };
+    },
+    finish(text) {
+      return reverseImageResults(text);
     },
   },
   {

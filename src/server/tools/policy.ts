@@ -90,6 +90,12 @@ export function toolGuidance(tools: ToolDefinition[], maxToolCalls: number): str
   if (has("web_search")) {
     lines.push("- Search the web for current events, recent facts and anything you are not sure about. To find pictures, search with images set to true.");
   }
+  if (has("reverse_image_search_by_url")) {
+    lines.push(
+      "- To find where a picture on the web comes from, or where else it is used, give the URL of the image file to " +
+        "reverse_image_search_by_url. It cannot search files of this conversation: they have no URL."
+    );
+  }
   if (has("web_read") || has("browser_open")) {
     lines.push("- When details matter, read the most relevant pages instead of relying on search descriptions alone.");
   }

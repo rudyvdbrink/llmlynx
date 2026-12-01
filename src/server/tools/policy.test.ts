@@ -25,6 +25,13 @@ describe("the tools of an agent", () => {
     ]);
   });
 
+  it("gets reverse_image_search_by_url with its checkbox, on a model without vision too", () => {
+    const tools = toolsFor({ tools: ["reverse_image_search_by_url"] }, ["tools"]);
+    expect(names(tools)).toEqual(["reverse_image_search_by_url", "read_result"]);
+    expect(toolGuidance(tools, 7)).toMatch(/give the URL of the image file to reverse_image_search_by_url\. It cannot search files of this conversation/);
+    expect(toolGuidance(toolsFor({ tools: ["web_search"] }, ["tools"]), 7)).not.toMatch(/reverse_image_search_by_url/);
+  });
+
   it("gets view_image with any tool that works on files, on a model that can see", () => {
     expect(names(toolsFor({ tools: ["web_fetch"] }, ["tools", "vision"]))).toEqual(["view_image", "web_fetch", "share_file", "read_result"]);
     expect(names(toolsFor({ tools: ["web_search"] }, ["tools", "vision"]))).toEqual(["web_search", "read_result"]);
