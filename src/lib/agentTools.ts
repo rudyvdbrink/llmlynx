@@ -4,6 +4,7 @@
 
 export const AGENT_TOOLS = [
   "web_search",
+  "reverse_image_search_by_url",
   "web_read",
   "browser",
   "browser_screenshot",
@@ -57,6 +58,11 @@ export const AGENT_TOOL_INFO: Record<AgentToolName, { label: string; help: strin
   web_search: {
     label: "Web search",
     help: "Searches the web and gets back titles, links and short descriptions.",
+    icon: "globe",
+  },
+  reverse_image_search_by_url: {
+    label: "Reverse image search",
+    help: "Finds the pages that have a picture from the web, by the URL of the image, with TinEye: where it comes from and where else it is used.",
     icon: "globe",
   },
   web_read: {

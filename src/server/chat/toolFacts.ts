@@ -155,6 +155,8 @@ function describe(step: ToolStep, files: ConversationFile[]): Described {
       return { kind: "downloaded", text: page(args.url) };
     case "web_search":
       return { kind: "searched", text: `the web for "${shorten(text(args.query), MAX_TEXT)}"` };
+    case "reverse_image_search_by_url":
+      return { kind: "searched", text: `the web for copies of ${text(args.url) ? page(args.url) : "an image"}` };
     case "search_workspace": {
       const pattern = shorten(text(args.pattern), MAX_TEXT);
       return { kind: "searched", text: args.mode === "paths" ? `files named ${pattern}` : `"${pattern}"` };

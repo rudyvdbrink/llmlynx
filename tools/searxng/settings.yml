@@ -31,3 +31,11 @@ engines:
     disabled: false
   - name: duckduckgo web
     disabled: false
+  # Reverse image search by URL, for reverse_image_search_by_url, which asks
+  # for this engine by name. In a category of its own, so that a web_search
+  # query that holds a URL does not also send it to TinEye. TinEye downloads
+  # the image first, which takes longer than the default 9 seconds for large ones.
+  - name: tineye
+    disabled: false
+    categories: [reverse image]
+    timeout: 25.0
