@@ -6,13 +6,23 @@ their alt text and their source URL, so the agent can download what it sees
 with web_fetch. Built from CDP Accessibility.getFullAXTree, joined with
 DOMSnapshot.captureSnapshot for image sources, input values and boxes. The
 ref format follows Playwright MCP's snapshots.
+
+The content of iframes (same-site and cross-site) shows under its iframe
+line, one level deeper, with refs from the same sequence; each ref keeps the
+frame its node belongs to. See frames.py for how frames are reached.
 """
 
+import asyncio
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urljoin
 
 from nodriver import cdp
+
+from frames import FrameInfo, Frames
+
+log = logging.getLogger("llmlynx-browser.snapshot")
 
 INTERACTIVE = {
     "link", "button", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "menuitem", "menuitemcheckbox",
@@ -30,6 +40,15 @@ MAX_URL = 200  # a link's href: the link is clicked by its ref, the URL is for r
 MAX_IMAGE_URL = 600  # an image's source must stay whole: the agent downloads it with web_fetch
 MAX_IMAGES = 50
 MAX_DEPTH = 8
+IFRAMES = {"Iframe", "IframePresentational"}
+# Iframes nested deeper than this, or beyond this many per snapshot, are left out
+MAX_FRAME_DEPTH = 3
+MAX_FRAMES = 12
+# Smaller iframes are tracking pixels and hidden frames
+MIN_FRAME_SIZE = 2
+# Time for one iframe, and for all of them
+FRAME_TIMEOUT_S = 5.0
+FRAMES_BUDGET_S = 10.0
 
 
 @dataclass
@@ -43,16 +62,25 @@ class DomIndex:
     bounds: dict[int, tuple[float, float, float, float]] = field(default_factory=dict)
     clickable: set[int] = field(default_factory=set)
     scroll_y: float = 0.0
+    url: str = ""  # the document's base URL
 
     @classmethod
-    def from_snapshot(cls, documents: list[Any], strings: list[str]) -> "DomIndex":
+    def from_snapshot(cls, documents: list[Any], strings: list[str], frame: str | None = None) -> "DomIndex":
+        """The index of the document of `frame`, or of the first document (the page's) when None."""
+
+        def text(i: Any) -> str:
+            return strings[i] if isinstance(i, int) and 0 <= i < len(strings) else ""
+
         index = cls()
+        if frame is not None:
+            documents = [d for d in documents if text(d.frame_id) == frame]
         if not documents:
             return index
         doc = documents[0]
         nodes = doc.nodes
         ids = [int(i) for i in nodes.backend_node_id]
         index.scroll_y = float(doc.scroll_offset_y or 0)
+        index.url = text(doc.base_url) or text(doc.document_url)
 
         def rare(data: Any) -> dict[int, Any]:
             if data is None:
@@ -92,10 +120,31 @@ class DomIndex:
         return index
 
 
+@dataclass(frozen=True)
+class Ref:
+    """A ref's node: its backend node id, in its frame (None: the page's main frame)."""
+
+    backend: int
+    frame: str | None = None
+
+
+@dataclass
+class Frame:
+    """A document of the snapshot: the page's, or an iframe's."""
+
+    nodes: list[Any]  # its CDP AXNode list
+    dom: DomIndex
+    id: str | None = None  # its frame id; None for the page's main frame
+    url: str = ""  # the base for relative image sources
+    offset_y: float = 0.0  # where its document's top is in the page's document, for the visible filter
+    clip: tuple[float, float] | None = None  # the part of the page's document its iframe shows it in
+    children: dict[int, "Frame"] = field(default_factory=dict)  # by the backend node id of their iframe element
+
+
 @dataclass
 class Snapshot:
     text: str
-    refs: dict[str, int]
+    refs: dict[str, Ref]
     images: int = 0
     cut: bool = False
 
@@ -131,16 +180,25 @@ def build(
     page_url: str,
     max_chars: int,
     visible: tuple[float, float] | None = None,
+    frames: dict[int, Frame] | None = None,
 ) -> Snapshot:
     """The outline of `ax_nodes` (CDP AXNode list), with refs for its interactive nodes.
 
-    `visible` limits it to nodes whose box lies within that vertical range of
-    the document (for browser_scroll). `max_chars` cuts it off with a note.
+    `frames` holds the documents of its iframes, by the backend node id of
+    their iframe element. `visible` limits it to nodes whose box lies within
+    that vertical range of the document (for browser_scroll). `max_chars`
+    cuts it off with a note.
     """
-    dom = dom or DomIndex()
-    by_id = {str(node.node_id): node for node in ax_nodes}
+    root = Frame(nodes=ax_nodes, dom=dom or DomIndex(), url=page_url, children=frames or {})
+    by_ids: dict[int, dict[str, Any]] = {}
+
+    def by_id(frame: Frame) -> dict[str, Any]:
+        if id(frame) not in by_ids:
+            by_ids[id(frame)] = {str(node.node_id): node for node in frame.nodes}
+        return by_ids[id(frame)]
+
     lines: list[str] = []
-    refs: dict[str, int] = {}
+    refs: dict[str, Ref] = {}
     counter = {"ref": 0, "images": 0, "chars": 0}
     cut = {"done": False}
 
@@ -154,36 +212,62 @@ def build(
         lines.append(text)
         counter["chars"] += len(text) + 1
 
-    def ref_for(node: Any) -> str:
+    def ref_for(node: Any, frame: Frame) -> str:
         counter["ref"] += 1
         ref = f"e{counter['ref']}"
-        refs[ref] = int(node.backend_dom_node_id) if node.backend_dom_node_id is not None else -1
+        refs[ref] = Ref(int(node.backend_dom_node_id) if node.backend_dom_node_id is not None else -1, frame.id)
         return ref
 
-    def in_view(node: Any) -> bool:
+    def in_view(node: Any, frame: Frame) -> bool:
         if visible is None:
             return True
         backend = int(node.backend_dom_node_id) if node.backend_dom_node_id is not None else None
-        box = dom.bounds.get(backend) if backend is not None else None
+        box = frame.dom.bounds.get(backend) if backend is not None else None
         if box is None:
             return False
         top, bottom = visible
-        return box[1] + box[3] > top and box[1] < bottom
+        if frame.clip is not None:
+            top, bottom = max(top, frame.clip[0]), min(bottom, frame.clip[1])
+        y = box[1] + frame.offset_y
+        return y + box[3] > top and y < bottom
 
-    def walk(node: Any, depth: int, parent_role: str, parent_name: str) -> None:
+    def walk(node: Any, depth: int, parent_role: str, parent_name: str, frame: Frame) -> None:
         if cut["done"]:
             return
+        dom = frame.dom
         role = _value(node.role)
         name = _clean(_value(node.name))
         props = _props(node)
         backend = int(node.backend_dom_node_id) if node.backend_dom_node_id is not None else None
-        children = [by_id[str(cid)] for cid in node.child_ids or [] if str(cid) in by_id]
-        shown = in_view(node)
+        nodes = by_id(frame)
+        children = [nodes[str(cid)] for cid in node.child_ids or [] if str(cid) in nodes]
+        shown = in_view(node, frame)
 
         if node.ignored or role in ("RootWebArea", "WebArea", "none", "presentation"):
             for child in children:
-                walk(child, depth, parent_role, parent_name)
+                walk(child, depth, parent_role, parent_name, frame)
             return
+
+        if role in IFRAMES:
+            inner = frame.children.get(backend) if backend is not None else None
+            if inner is None or not inner.nodes:
+                return
+            # An iframe that shows nothing is left out with its line
+            mark, chars = len(lines), counter["chars"]
+            if shown:
+                emit(depth, f'iframe "{name}"' if name else "iframe")
+            header = len(lines) > mark
+            walk(inner.nodes[0], depth + 1, "", "", inner)
+            if header and len(lines) == mark + 1 and not cut["done"]:
+                lines.pop()
+                counter["chars"] = chars
+            return
+
+        # An editing host without a role, such as the body of a rich text editor (contenteditable): Chrome calls
+        # it generic. It is the editable node that takes focus; the editable nodes inside it do not.
+        editor = role not in INTERACTIVE and bool(props.get("editable")) and props.get("focusable") in (True, "true")
+        if editor:
+            role = "textbox"
 
         if role == "StaticText":
             repeated = parent_role in INTERACTIVE | {"heading", "button"} and name.lower() in parent_name.lower()
@@ -198,7 +282,7 @@ def build(
                 level = props.get("level")
                 emit(depth, f'heading "{name}"' + (f" [h{int(level)}]" if isinstance(level, (int, float)) else ""))
             for child in children:
-                walk(child, depth + 1, role, name)
+                walk(child, depth + 1, role, name, frame)
             return
 
         if role in ("image", "img"):
@@ -207,7 +291,7 @@ def build(
                 if not src and backend is not None:
                     src = dom.attrs.get(backend, {}).get("src")
                 if src and not src.startswith(("data:", "blob:", "javascript:")):
-                    src = urljoin(page_url, src)
+                    src = urljoin(frame.url or page_url, src)
                 else:
                     src = None
                 line = f'img "{name}"'
@@ -219,8 +303,8 @@ def build(
 
         if role in INTERACTIVE:
             if shown:
-                line = f'{role} "{name}" [{ref_for(node)}]'
-                if role in TEXT_FIELDS:
+                line = f'{role} "{name}" [{ref_for(node, frame)}]'
+                if role in TEXT_FIELDS and not editor:  # an editor's text shows under it
                     attrs = dom.attrs.get(backend, {}) if backend is not None else {}
                     value = _value(node.value) or (dom.value.get(backend, "") if backend is not None else "")
                     if attrs.get("type", "").lower() == "password":
@@ -252,31 +336,31 @@ def build(
                         line += f" -> {_short_url(url)}"
                 emit(depth, line)
             for child in children:
-                walk(child, depth + 1, role, name)
+                walk(child, depth + 1, role, name, frame)
             return
 
         focusable = props.get("focusable") in (True, "true")
         clickable = backend is not None and backend in dom.clickable
         if role in ("generic", "group", "div", "span", "section", "cell", "gridcell", "listitem") and (focusable or clickable) and name:
             if shown:
-                emit(depth, f'clickable "{name}" [{ref_for(node)}]')
+                emit(depth, f'clickable "{name}" [{ref_for(node, frame)}]')
             for child in children:
-                walk(child, depth + 1, "button", name)
+                walk(child, depth + 1, "button", name, frame)
             return
 
         if role in LANDMARKS:
             if shown:
                 emit(depth, f'{role} "{name}"' if name else role)
             for child in children:
-                walk(child, depth + 1, role, name)
+                walk(child, depth + 1, role, name, frame)
             return
 
         # Everything else is a container: its children tell the story
         for child in children:
-            walk(child, depth + (1 if role == "listitem" else 0), role if role == "listitem" else parent_role, name or parent_name)
+            walk(child, depth + (1 if role == "listitem" else 0), role if role == "listitem" else parent_role, name or parent_name, frame)
 
     if ax_nodes:
-        walk(ax_nodes[0], 0, "", "")
+        walk(ax_nodes[0], 0, "", "", root)
     text = "\n".join(lines)
     if cut["done"]:
         text += (
@@ -288,13 +372,99 @@ def build(
     return Snapshot(text=text, refs=refs, images=counter["images"], cut=cut["done"])
 
 
-async def capture(tab: Any, *, page_url: str, max_chars: int, visible: tuple[float, float] | None = None) -> Snapshot:
-    """A snapshot of the tab's page now."""
-    ax_nodes = await tab.send(cdp.accessibility.get_full_ax_tree())
-    dom: DomIndex | None = None
+async def _dom_capture(conn: Any) -> tuple[list[Any], list[str]] | None:
+    """The DOM snapshot of a renderer: its documents (the iframes it holds included) and their strings."""
     try:
-        documents, strings = await tab.send(cdp.dom_snapshot.capture_snapshot(computed_styles=[], include_dom_rects=False))
-        dom = DomIndex.from_snapshot(documents, strings)
+        return await conn.send(cdp.dom_snapshot.capture_snapshot(computed_styles=[], include_dom_rects=False))
     except Exception:  # noqa: BLE001
-        dom = None
-    return build(ax_nodes, dom, page_url=page_url, max_chars=max_chars, visible=visible)
+        return None
+
+
+class _FrameLoader:
+    """Loads the documents of the iframes a frame shows, and theirs, within the limits."""
+
+    def __init__(self, frames: Frames, targets: dict[str, Any], main_capture: Any, visible: tuple[float, float] | None):
+        self.frames = frames
+        self.targets = targets
+        self.captures: dict[str | None, Any] = {None: main_capture}
+        self.visible = visible
+        self.count = 0
+        self.deadline = asyncio.get_running_loop().time() + FRAMES_BUDGET_S
+
+    async def fill(self, parent: Frame, target: str | None, depth: int) -> None:
+        for node in parent.nodes:
+            if node.ignored or _value(node.role) not in IFRAMES or node.backend_dom_node_id is None:
+                continue
+            owner = int(node.backend_dom_node_id)
+            box = parent.dom.bounds.get(owner)
+            if box is None or box[2] < MIN_FRAME_SIZE or box[3] < MIN_FRAME_SIZE:
+                continue
+            left = self.deadline - asyncio.get_running_loop().time()
+            if self.count >= MAX_FRAMES or left <= 0:
+                return
+            self.count += 1
+            try:
+                loaded = await asyncio.wait_for(self.load(parent, target, owner, box), min(FRAME_TIMEOUT_S, left))
+            except Exception as err:  # noqa: BLE001
+                log.info("an iframe was left out of the snapshot: %s", type(err).__name__)
+                continue
+            if loaded is None:
+                continue
+            child, child_target = loaded
+            parent.children[owner] = child
+            if depth + 1 < MAX_FRAME_DEPTH:
+                await self.fill(child, child_target, depth + 1)
+
+    async def load(self, parent: Frame, target: str | None, owner: int, box: tuple[float, ...]) -> tuple[Frame, str | None] | None:
+        """The document of the iframe element `owner` of `parent`, and the target whose renderer holds it."""
+        conn = self.frames.conn(target)
+        element = await conn.send(cdp.dom.describe_node(backend_node_id=cdp.dom.BackendNodeId(owner)))
+        frame_id = str(element.frame_id) if element.frame_id else None
+        if not frame_id:
+            return None
+        if frame_id in self.targets:
+            # Cross-site: a target of its own
+            child_target, child_conn = frame_id, self.frames.connect(frame_id, self.targets[frame_id])
+            try:
+                nodes = await child_conn.send(cdp.accessibility.get_full_ax_tree())
+            except Exception:
+                await self.frames.drop(frame_id)
+                raise
+        else:
+            child_target, child_conn = target, conn
+            nodes = await conn.send(cdp.accessibility.get_full_ax_tree(frame_id=cdp.page.FrameId(frame_id)))
+        if child_target not in self.captures:
+            self.captures[child_target] = await _dom_capture(child_conn)
+        data = self.captures[child_target]
+        dom = DomIndex.from_snapshot(*data, frame=frame_id) if data else DomIndex()
+        child = Frame(nodes=list(nodes), dom=dom, id=frame_id, url=dom.url or parent.url)
+        if self.visible is not None:
+            # Its content box in the page's document: the iframe's border box there, inset by its border and padding
+            model = await conn.send(cdp.dom.get_box_model(backend_node_id=cdp.dom.BackendNodeId(owner)))
+            content, border = list(model.content), list(model.border)
+            top = parent.offset_y + box[1] + content[1] - border[1]
+            child.offset_y = top - dom.scroll_y
+            child.clip = (top, top + content[5] - content[1])
+            if parent.clip is not None:
+                child.clip = (max(child.clip[0], parent.clip[0]), min(child.clip[1], parent.clip[1]))
+        self.frames.known[frame_id] = FrameInfo(parent=parent.id, owner=owner, target=child_target)
+        return child, child_target
+
+
+async def capture(
+    tab: Any, *, page_url: str, max_chars: int, visible: tuple[float, float] | None = None, frames: Frames | None = None
+) -> Snapshot:
+    """A snapshot of the tab's page now; with `frames`, the content of its iframes too."""
+    ax_nodes = await tab.send(cdp.accessibility.get_full_ax_tree())
+    data = await _dom_capture(tab)
+    dom = DomIndex.from_snapshot(*data) if data else None
+    root = Frame(nodes=ax_nodes, dom=dom or DomIndex(), url=page_url)
+    if frames is not None:
+        frames.known = {}
+        try:
+            targets = await frames.targets()
+        except Exception:  # noqa: BLE001
+            targets = None
+        if targets is not None:
+            await _FrameLoader(frames, targets, data, visible).fill(root, None, 0)
+    return build(ax_nodes, dom, page_url=page_url, max_chars=max_chars, visible=visible, frames=root.children)

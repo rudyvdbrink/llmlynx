@@ -21,7 +21,9 @@ from blocked import refused
 from chrome import user_agent
 from fetch import Download
 from fetch import download as fetch_direct
+from frames import GONE, Frames
 from sessions import Manager, Session
+from snapshot import Ref
 from urlcheck import ToolError, check_url
 
 log = logging.getLogger("llmlynx-browser.tools")
@@ -115,6 +117,7 @@ class Tools:
             await page.attach(tab, state)
             session.tab = tab
             session.page = state
+            session.frames = Frames(tab)
             await downloads.enable(session)
         return session
 
@@ -167,7 +170,7 @@ class Tools:
             text = "\n".join(lines)
         else:
             room = max(MIN_SNAPSHOT_CHARS, max_chars - HEADER_ROOM)
-            snap = await snapshots.capture(tab, page_url=info.url, max_chars=room, visible=visible)
+            snap = await snapshots.capture(tab, page_url=info.url, max_chars=room, visible=visible, frames=session.frames)
             session.refs = snap.refs
             text = "\n".join(lines) + "\n\n" + snap.text
         return [TextContent(text=text)] + [file_content(f) for f in files]
@@ -182,37 +185,48 @@ class Tools:
 
     # --- element helpers
 
-    def _node(self, session: Session, ref: str) -> int:
+    def _node(self, session: Session, ref: str) -> Ref:
         ref = (ref or "").strip()
-        backend = session.refs.get(ref)
-        if backend is None or backend < 0:
+        node = session.refs.get(ref)
+        if node is None or node.backend < 0:
             if not session.refs:
                 raise ToolError("There are no refs yet: take a snapshot of the page first (browser_snapshot).")
             raise ToolError(f"Unknown ref {ref or '(none)'}. Refs come from the last snapshot; take a new one if the page changed.")
-        return backend
+        return node
 
-    async def _center(self, tab: Any, backend: int) -> tuple[float, float] | None:
+    async def _center(self, session: Session, node: Ref) -> tuple[float, float] | None:
+        """Where the node is in the tab's viewport, scrolled into view; None when it has no box."""
+        frames: Frames = session.frames
+        conn = frames.connection(node.frame)
+        backend = cdp.dom.BackendNodeId(node.backend)
         try:
-            await tab.send(cdp.dom.scroll_into_view_if_needed(backend_node_id=cdp.dom.BackendNodeId(backend)))
+            await conn.send(cdp.dom.scroll_into_view_if_needed(backend_node_id=backend))
         except Exception:  # noqa: BLE001
             pass
         try:
-            box = await tab.send(cdp.dom.get_box_model(backend_node_id=cdp.dom.BackendNodeId(backend)))
+            box = await conn.send(cdp.dom.get_box_model(backend_node_id=backend))
+            dx, dy = await frames.offset(node.frame)
+        except ToolError:
+            raise
         except Exception:  # noqa: BLE001
             return None
         quad = list(box.content)
         if len(quad) < 8:
             return None
-        x = sum(quad[0::2]) / 4
-        y = sum(quad[1::2]) / 4
-        width, height = await page.viewport(tab)
+        x = sum(quad[0::2]) / 4 + dx
+        y = sum(quad[1::2]) / 4 + dy
+        width, height = await page.viewport(session.tab)
         return min(max(x, 1.0), width - 1.0), min(max(y, 1.0), height - 1.0)
 
-    async def _js_on(self, tab: Any, backend: int, function: str, *args: Any) -> Any:
-        remote = await tab.send(cdp.dom.resolve_node(backend_node_id=cdp.dom.BackendNodeId(backend)))
+    async def _js_on(self, session: Session, node: Ref, function: str, *args: Any) -> Any:
+        conn = session.frames.connection(node.frame)
+        try:
+            remote = await conn.send(cdp.dom.resolve_node(backend_node_id=cdp.dom.BackendNodeId(node.backend)))
+        except Exception:  # noqa: BLE001
+            raise ToolError(GONE) from None
         if remote.object_id is None:
-            raise ToolError("The element is no longer on the page. Take a new snapshot.")
-        result, errors = await tab.send(
+            raise ToolError(GONE)
+        result, errors = await conn.send(
             cdp.runtime.call_function_on(
                 function_declaration=function,
                 object_id=remote.object_id,
@@ -232,12 +246,12 @@ class Tools:
         await asyncio.sleep(0.05)
         await tab.send(cdp.input_.dispatch_mouse_event("mouseReleased", x=x, y=y, button=cdp.input_.MouseButton.LEFT, buttons=1, click_count=1))
 
-    async def _click_node(self, tab: Any, backend: int) -> None:
-        center = await self._center(tab, backend)
+    async def _click_node(self, session: Session, node: Ref) -> None:
+        center = await self._center(session, node)
         if center is None:
-            await self._js_on(tab, backend, "function () { this.click(); }")
+            await self._js_on(session, node, "function () { this.click(); }")
             return
-        await self._click_at(tab, *center)
+        await self._click_at(session.tab, *center)
 
     async def _press(self, tab: Any, key: str) -> None:
         if key not in KEYS:
@@ -284,10 +298,10 @@ class Tools:
         session = await self._open_session(user, chat)
         async with session.lock:
             self.manager.touch(session)
-            backend = self._node(session, ref)
+            node = self._node(session, ref)
             since = time.monotonic()
             before = session.page.navigations
-            await self._click_node(session.tab, backend)
+            await self._click_node(session, node)
             await self._after_action(session, before)
             result = await self._result(session, max_chars, since=since)
             self.manager.touch(session)
@@ -297,15 +311,15 @@ class Tools:
         session = await self._open_session(user, chat)
         async with session.lock:
             self.manager.touch(session)
-            backend = self._node(session, ref)
+            node = self._node(session, ref)
             since = time.monotonic()
             before = session.page.navigations
             tab = session.tab
-            center = await self._center(tab, backend)
+            center = await self._center(session, node)
             if center is not None:
                 await self._click_at(tab, *center)
                 await asyncio.sleep(0.1)
-            kind = await self._js_on(tab, backend, SELECT_JS, text)
+            kind = await self._js_on(session, node, SELECT_JS, text)
             extra: list[str] = []
             if kind == "no option":
                 raise ToolError(f'No option "{text}" in that list. The snapshot shows its options.')

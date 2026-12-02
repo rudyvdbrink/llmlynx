@@ -40,7 +40,8 @@ class Session:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     tab: Any = None  # the chat's open page (a nodriver Tab)
     page: Any = None  # its state (page.TabState)
-    refs: dict[str, int] = field(default_factory=dict)  # ref -> backendDOMNodeId of the last snapshot
+    refs: dict[str, Any] = field(default_factory=dict)  # ref -> its node in the last snapshot (snapshot.Ref)
+    frames: Any = None  # the iframes of its page (frames.Frames)
     downloads: dict[str, Any] = field(default_factory=dict)  # guid -> download.Tracked
     dialogs: list[str] = field(default_factory=list)  # messages of dialogs the page opened since the last call
 
@@ -223,6 +224,8 @@ class Manager:
             del self._sessions[session.chat]
             log.info("session %s of chat %s ends (%s)", session.id, session.chat, reason)
             try:
+                if session.frames is not None:
+                    await session.frames.close()
                 await session.live.close()
             except Exception as err:  # noqa: BLE001
                 log.warning("closing session %s failed: %s", session.id, err)
