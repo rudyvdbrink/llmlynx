@@ -5,17 +5,26 @@ import { getCurrentUser } from "@/server/auth/session";
 import { jsonError, optionalString, readJsonObject } from "@/server/http";
 import { deleteUnusedSetups } from "@/server/chat/setup";
 import { contextFill, DISPLAY_MESSAGE_SELECT, sharedIds, shownImageIds, toDisplayMessages } from "@/server/chat/display";
+import { emitUserEvent } from "@/server/chat/events";
+import { forgetJobs, runningJob } from "@/server/chat/jobs";
+import { queuedUploadIds, queueOf } from "@/server/chat/queue";
+import { whileStopped } from "@/server/chat/send";
 import { forgetPackages } from "@/server/sandbox/code";
 import { endChatSession } from "@/server/tools/browserSessions";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 // GET /api/conversations/:id -> get conversation with messages
+// While a job runs for it (see server/chat/jobs.ts), `job` says which, and the
+// messages end with the step before it: the chat gets the rest of it over
+// /api/live. `queue` holds the messages that wait for it.
 export async function GET(_req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const user = await getCurrentUser();
   if (!user) return jsonError("Unauthorized", 401);
 
+  // Before the messages are read: a job that starts after this shows as it starts
+  const job = runningJob(id);
   const conversation = await prisma.conversation.findFirst({
     where: { id, userId: user.id },
     select: {
@@ -28,7 +37,7 @@ export async function GET(_req: Request, ctx: Ctx) {
       updatedAt: true,
       // The user's messages, every step of the replies, tool steps included, and the checkpoints
       messages: {
-        where: { role: { in: ["user", "assistant", "tool", "system"] } },
+        where: { role: { in: ["user", "assistant", "tool", "system"] }, ...(job ? { position: { lte: job.after } } : {}) },
         orderBy: { position: "asc" },
         select: DISPLAY_MESSAGE_SELECT,
       },
@@ -53,6 +62,8 @@ export async function GET(_req: Request, ctx: Ctx) {
       ...conversation,
       messages: toDisplayMessages(conversation.messages, cards),
       context: contextFill(conversation.messages),
+      job,
+      queue: await queueOf(id),
     },
   });
 }
@@ -86,6 +97,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     data: { ...data, updatedAt: owned.updatedAt },
     select: { id: true, title: true, pinnedAt: true, updatedAt: true },
   });
+  emitUserEvent(user.id, { changed: { conversationId: id } });
 
   return NextResponse.json({ conversation: updated });
 }
@@ -96,7 +108,16 @@ export async function DELETE(_req: Request, ctx: Ctx) {
   const user = await getCurrentUser();
   if (!user) return jsonError("Unauthorized", 401);
 
-  const { count } = await prisma.conversation.deleteMany({ where: { id, userId: user.id } });
+  if (!(await prisma.conversation.findFirst({ where: { id, userId: user.id }, select: { id: true } }))) return jsonError("Not found", 404);
+  // Its reply stops first, and no queued message starts meanwhile; the drafts of those that waited go too
+  const count = await whileStopped(user.id, id, async () => {
+    const drafts = await queuedUploadIds({ conversationId: id, userId: user.id });
+    const { count } = await prisma.conversation.deleteMany({ where: { id, userId: user.id } });
+    if (count > 0 && drafts.length) await prisma.upload.deleteMany({ where: { id: { in: drafts }, userId: user.id } });
+    return count;
+  });
+  forgetJobs(id);
+  if (count > 0) emitUserEvent(user.id, { changed: { conversationId: id, removed: true } });
   // Its browser session, with its cookies and files, goes with it
   if (count > 0) void endChatSession(user.id, id);
   if (count === 0) return jsonError("Not found", 404);

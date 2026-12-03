@@ -11,3 +11,6 @@ export function getDefaultSystemPrompt(): string {
   // Allow multi-line prompts in .env files via escaped newlines.
   return raw.replace(/\\n/g, "\n").trim();
 }
+
+// Replies (and compactions) of one user that may run at once, over all their chats
+export const MAX_REPLIES_PER_USER = Math.max(1, parseInt(process.env.MAX_REPLIES_PER_USER || "5", 10) || 5);

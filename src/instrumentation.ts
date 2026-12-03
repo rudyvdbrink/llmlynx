@@ -13,4 +13,12 @@ export async function register() {
 
   const { setupWarnings } = await import("@/server/security/config");
   for (const warning of setupWarnings()) console.warn(`Security: ${warning}`);
+
+  // Messages that waited for a reply when the server stopped, such as for an update, are sent now:
+  // that reply was cut off (see server/chat/queue.ts)
+  const { drainAll } = await import("@/server/chat/send");
+  const timer = setTimeout(() => {
+    drainAll().catch((err) => console.error(`Sending the queued messages failed: ${(err as Error)?.message || err}`));
+  }, 5_000);
+  timer.unref?.();
 }

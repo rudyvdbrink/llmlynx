@@ -6,8 +6,44 @@ import MarkdownMessage from "./MarkdownMessage";
 import FileCards from "./FileCards";
 import Reply from "./Reply";
 import CheckpointMarker, { FailureNote } from "./CheckpointMarker";
+import { TypeIcon } from "./FileCards";
 import { useAutoScroll } from "../hooks/useAutoScroll";
+import type { ShownQueueItem } from "../hooks/useChat";
+import { formatSize } from "@/lib/files";
 import type { DisplayMessage, ReplyStatus } from "@/lib/types";
+
+/**
+ * A message that waits for the reply to end (see server/chat/queue.ts): a
+ * user message with a quiet note below its text, and a quiet "Cancel send",
+ * which puts it back in the composer. A message that could not be sent when
+ * its turn came says why in place of the note.
+ */
+function QueuedMessage({ item, onCancel }: { item: ShownQueueItem; onCancel: (item: ShownQueueItem) => void }) {
+  return (
+    <div className={`${styles.messageRow} ${styles.user}`}>
+      <div className={`${styles.bubble} ${styles.queuedBubble}`}>
+        {!!item.content && <MarkdownMessage content={item.content} />}
+        {!!item.files?.length && (
+          <div className={styles.queuedFiles}>
+            {item.files.map((file) => (
+              <span key={file.id} className={styles.queuedFile} title={file.name}>
+                <TypeIcon name={file.name} className={styles.attachedIcon} />
+                <span className={styles.attachedName}>{file.name}</span>
+                <span className={styles.attachedSize}>{formatSize(file.size)}</span>
+              </span>
+            ))}
+          </div>
+        )}
+        <div className={`${styles.queuedNote} ${item.error ? styles.queuedError : ""}`}>
+          <span role={item.error ? "alert" : undefined}>{item.error ?? "Reply cued"}</span>
+          <button type="button" className={styles.queuedCancel} onClick={() => onCancel(item)}>
+            Cancel send
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /**
  * The messages of the conversation, or, while one is being opened
@@ -16,12 +52,16 @@ import type { DisplayMessage, ReplyStatus } from "@/lib/types";
  */
 function MessageList({
   messages,
+  queue,
+  onCancelQueued,
   isStreaming,
   replyStatus,
   opening,
   onUndoCompact,
 }: {
   messages: DisplayMessage[];
+  queue: ShownQueueItem[]; // the messages that wait for the reply, after it
+  onCancelQueued: (item: ShownQueueItem) => void;
   isStreaming: boolean;
   replyStatus: ReplyStatus | null;
   opening: boolean;
@@ -79,6 +119,9 @@ function MessageList({
           </div>
         );
       })}
+      {queue.map((item) => (
+        <QueuedMessage key={item.id} item={item} onCancel={onCancelQueued} />
+      ))}
       <div ref={endRef} />
     </section>
   );

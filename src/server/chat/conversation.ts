@@ -91,13 +91,16 @@ export async function messageFiles(messageId: string): Promise<FileCard[]> {
 // Moving the files of a message can take longer than Prisma's 5 seconds, on a small server
 const SAVE_TIMEOUT_MS = 60_000;
 
+// How often the step of a reply that streams is stored as it is so far (see createAssistantReply)
+const DRAFT_MS = 3_000;
+
 /**
  * Stores a user message, with the files attached to it: the drafts `uploads`
  * names, which move into the message with their text, so nothing is
  * converted or checked again. Throws UploadRefused when one of
  * them may not be sent (see takeUploads). The first message of a conversation
  * also sets its title. A message with the `requestId` of the conversation's
- * last user message is a re-send of it (see attempts.ts): the message stays,
+ * last user message is a re-send of it (see send.ts): the message stays,
  * with its files (drafts sent again are dropped), and what the attempt before
  * stored of its reply goes, as this attempt writes the reply again.
  */
@@ -107,7 +110,7 @@ export async function saveUserMessage(
   modelKey: string,
   requestId: string | null = null,
   uploads: UploadsToSend | null = null
-): Promise<{ messageId: string; resent: boolean }> {
+): Promise<{ messageId: string; position: number; resent: boolean }> {
   return prisma.$transaction(
     async (tx) => {
       if (requestId) {
@@ -119,7 +122,7 @@ export async function saveUserMessage(
         if ((last?.metadata as { requestId?: unknown } | null)?.requestId === requestId) {
           await tx.message.deleteMany({ where: { conversationId, position: { gt: last!.position } } });
           if (uploads?.ids.length) await tx.upload.deleteMany({ where: { id: { in: uploads.ids }, userId: uploads.userId } });
-          return { messageId: last!.id, resent: true };
+          return { messageId: last!.id, position: last!.position, resent: true };
         }
       }
       const files = uploads?.ids.length ? await takeUploads(tx, uploads) : [];
@@ -162,7 +165,7 @@ export async function saveUserMessage(
           ...(position === 0 ? { title: makeTitleFrom(content || names[0] || "") } : {}),
         },
       });
-      return { messageId: message.id, resent: false };
+      return { messageId: message.id, position, resent: false };
     },
     { timeout: SAVE_TIMEOUT_MS, maxWait: SAVE_TIMEOUT_MS }
   );
@@ -302,6 +305,9 @@ export type AssistantReply = {
  * base model), and `setup` is what that model is given besides the conversation.
  * With `showsImages`, as for an agent with tools that work on files, each step
  * keeps the versions of the image files its text shows (see shownImageIds).
+ * With `drafts`, the step being collected is also stored every few seconds
+ * while it streams, so that a reply cut off by a restart of the server keeps
+ * what it wrote (see writeDraft).
  */
 export function createAssistantReply({
   conversationId,
@@ -310,6 +316,8 @@ export function createAssistantReply({
   model,
   setup,
   showsImages = false,
+  drafts = false,
+  draftMs = DRAFT_MS,
 }: {
   conversationId: string;
   userId: string;
@@ -317,10 +325,19 @@ export function createAssistantReply({
   model: string;
   setup: RequestSetupInput;
   showsImages?: boolean;
+  drafts?: boolean;
+  draftMs?: number;
 }): AssistantReply {
   let text = "";
   let reasoning = "";
   let saved = false;
+  // The step being collected, as stored so far (see writeDraft), and what it had then
+  let draft: { id: string; position: number } | null = null;
+  let drafted = { text: "", reasoning: "" };
+  // The draft that is being written; a step that is stored waits for it, and is not drafted meanwhile
+  let drafting: Promise<void> = Promise.resolve();
+  let draftTimer: ReturnType<typeof setTimeout> | null = null;
+  let finishing = false;
   // Every step of the reply shares one setup
   let setupId: string | null = null;
   // What the request took that gave the step being collected
@@ -372,31 +389,86 @@ export function createAssistantReply({
     }, { timeout: SAVE_TIMEOUT_MS, maxWait: SAVE_TIMEOUT_MS }));
   }
 
+  /**
+   * Stores the step being collected as it is so far: a new step the first
+   * time, then the same one again. The step, once complete, takes its place
+   * (see assistantStep). A draft that could not be stored is tried again later.
+   */
+  async function writeDraft() {
+    if (saved || finishing || (!text.trim() && !reasoning.trim())) return;
+    if (text === drafted.text && reasoning === drafted.reasoning) return;
+    const now = { text, reasoning };
+    if (draft) {
+      await prisma.message.update({ where: { id: draft.id }, data: { content: now.text, reasoning: now.reasoning || null } });
+    } else {
+      setupId ??= await prisma.$transaction((tx) => saveRequestSetup(tx, userId, setup));
+      if (saved || finishing) return;
+      const step = await saveStep({ role: "assistant", content: now.text, reasoning: now.reasoning || null, model, setupId });
+      draft = { id: step.id, position: step.position };
+    }
+    drafted = now;
+  }
+
+  /** Drafts the step being collected in a few seconds, unless that is already planned. */
+  function planDraft() {
+    if (!drafts || draftTimer || saved || finishing) return;
+    draftTimer = setTimeout(() => {
+      draftTimer = null;
+      drafting = whileStoring(drafting.then(writeDraft)).catch((err) => {
+        console.error(`Storing a draft of a reply failed: ${(err as Error)?.message || err}`);
+      });
+    }, draftMs);
+    draftTimer.unref?.();
+  }
+
   async function assistantStep(toolCalls?: StoredToolCall[]): Promise<{ id: string; position: number }> {
-    setupId ??= await prisma.$transaction((tx) => saveRequestSetup(tx, userId, setup));
-    const images = showsImages ? await shownImageIds(conversationId, text) : [];
-    const metadata = { ...(usage ? { usage } : {}), ...(images.length ? { images } : {}) };
-    const step = await saveStep({
-      role: "assistant",
-      content: text,
-      reasoning: reasoning || null,
-      model,
-      setupId,
-      ...(Object.keys(metadata).length ? { metadata } : {}),
-      ...(toolCalls ? { toolCalls: toolCalls as Prisma.InputJsonValue } : {}),
-    });
-    text = "";
-    reasoning = "";
-    usage = null;
-    return { id: step.id, position: step.position };
+    finishing = true;
+    if (draftTimer) clearTimeout(draftTimer);
+    draftTimer = null;
+    try {
+      await drafting;
+      setupId ??= await prisma.$transaction((tx) => saveRequestSetup(tx, userId, setup));
+      const images = showsImages ? await shownImageIds(conversationId, text) : [];
+      const metadata = { ...(usage ? { usage } : {}), ...(images.length ? { images } : {}) };
+      const data = {
+        content: text,
+        reasoning: reasoning || null,
+        ...(Object.keys(metadata).length ? { metadata } : {}),
+        ...(toolCalls ? { toolCalls: toolCalls as Prisma.InputJsonValue } : {}),
+      };
+      let step: { id: string; position: number };
+      if (draft) {
+        const { id } = draft;
+        // The draft becomes the step
+        step = await whileStoring(
+          prisma.$transaction(async (tx) => {
+            const row = await tx.message.update({ where: { id }, data, select: { id: true, position: true } });
+            await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date(), model: modelKey } });
+            return row;
+          })
+        );
+      } else {
+        step = await saveStep({ role: "assistant", model, setupId, ...data });
+      }
+      draft = null;
+      drafted = { text: "", reasoning: "" };
+      text = "";
+      reasoning = "";
+      usage = null;
+      return { id: step.id, position: step.position };
+    } finally {
+      finishing = false;
+    }
   }
 
   return {
     append(delta) {
       text += delta;
+      if (delta) planDraft();
     },
     appendReasoning(delta) {
       reasoning += delta;
+      if (delta) planDraft();
     },
     noteUsage(taken) {
       usage = taken;

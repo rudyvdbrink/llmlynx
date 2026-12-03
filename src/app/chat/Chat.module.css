@@ -67,6 +67,37 @@
   border-radius: 8px 8px 2px 8px;
 }
 
+/* A message that waits for the reply to end (see MessageList.tsx): a quiet
+   note below its text, and a quiet link that takes it back */
+.queuedNote {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.queuedError { color: var(--amber); }
+.queuedCancel {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.queuedCancel:hover,
+.queuedCancel:focus-visible { color: var(--text); text-decoration-color: currentColor; outline: none; }
+.queuedFiles { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; margin-top: 6px; }
+.queuedFiles:first-child { margin-top: 0; }
+.queuedFile { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 13px; }
+
 .messageRow.bot .bubble {
   background: transparent;
   border: none;
