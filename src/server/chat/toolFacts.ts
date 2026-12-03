@@ -142,7 +142,9 @@ function describe(step: ToolStep, files: ConversationFile[]): Described {
     case "browser_snapshot":
       return { kind: "looked", text: "the page open in the browser" };
     case "browser_click":
-      return { kind: "used", text: `the browser: clicked ${text(args.ref) || "an element"}` };
+      return { kind: "used", text: `the browser: clicked ${text(args.element) ? `"${shorten(text(args.element), MAX_TEXT)}"` : text(args.ref) || "an element"}` };
+    case "browser_click_point":
+      return { kind: "used", text: `the browser: clicked at ${Number(args.x)}, ${Number(args.y)}` };
     case "browser_type":
       return { kind: "used", text: `the browser: typed "${shorten(text(args.text), MAX_TEXT)}"` };
     case "browser_key":

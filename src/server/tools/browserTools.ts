@@ -2,8 +2,11 @@
 // (tools/browser-nd), which keeps a session per chat with its tabs, cookies
 // and logins. Every tool acts on the chat's open page and returns a fresh
 // snapshot of it: an outline with refs (e1, e2, ...) for the elements the
-// model can click or type into. The app adds the user and chat ids to every
-// call; the server binds a session to them and refuses any other pair. Files
+// model can click or type into, which stay with their elements while the page
+// is open. A click or typing names its element in words as well as by ref:
+// the server refuses a ref that does not show them. The app adds the user and
+// chat ids to every call; the server binds a session to them and refuses any
+// other pair. Files
 // a click downloads come back with the snapshot and are stored like
 // web_fetch's (see server/sandbox/webFetch.ts). See definitions.ts for what a
 // tool definition is.
@@ -81,8 +84,14 @@ async function browse(name: string, args: Args, ctx: ToolCallContext): Promise<T
 }
 
 const SNAPSHOT =
-  "Returns a snapshot of the page: its headings, text, links, buttons and fields, where each element you can use " +
-  "has a ref such as e12 for browser_click and browser_type. Refs change with every snapshot: use the newest.";
+  "Returns a snapshot of the page: its headings, text, links, buttons and fields. Everything you can click or type " +
+  "into has a ref such as e12 for browser_click and browser_type, list rows and cards included (shown as clickable, " +
+  "with what they show under them). An element keeps its ref while the page is open.";
+// The model's words for the element it means: the browser refuses a ref that does not show them
+const elementParameter = (what: string) => ({
+  type: "string",
+  description: `${what}, in words from its line in the snapshot, such as its name or text`,
+});
 
 export const BROWSER_TOOLS: ToolDefinition[] = [
   {
@@ -112,7 +121,7 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
   {
     name: "browser_snapshot",
     icon: AGENT_TOOL_INFO.browser.icon,
-    description: "A fresh snapshot of the page open in the browser, with new refs. " + SNAPSHOT,
+    description: "A fresh snapshot of the page open in the browser. " + SNAPSHOT,
     parameters: { type: "object", properties: {}, required: [] },
     server: "browser",
     needs: ["tools"],
@@ -125,22 +134,33 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
     name: "browser_click",
     icon: AGENT_TOOL_INFO.browser.icon,
     description:
-      "Click an element of the open page by its ref from the last snapshot, and wait for the page to settle. " +
-      "Returns a new snapshot. A file the click downloads goes into the sandbox.",
+      "Click an element of the open page and wait for the page to settle. Give its ref from the snapshot and, as " +
+      "element, the words its line shows, such as its name: a ref that does not show them is not clicked. Something " +
+      "without a ref can be clicked by element alone: the text the snapshot shows for it. Returns a new snapshot. A " +
+      "file the click downloads goes into the sandbox.",
     parameters: {
       type: "object",
-      properties: { ref: { type: "string", description: "The element's ref from the last snapshot, such as e12" } },
-      required: ["ref"],
+      properties: {
+        ref: { type: "string", description: "The element's ref from the snapshot, such as e12. Leave it out only for something without a ref" },
+        element: elementParameter("What you click"),
+      },
+      required: ["element"],
     },
     server: "browser",
     needs: ["tools"],
     timeoutMs: BROWSER_TIMEOUT_MS,
     effects: BROWSING,
-    label: labels("Clicking in the browser", "Clicked in the browser", "Could not click in the browser"),
+    label(args, state) {
+      const what = typeof args.element === "string" && args.element.trim() ? `“${shorten(args.element.trim(), 40)}”` : "";
+      if (state === "running") return what ? `Clicking ${what} in the browser` : "Clicking in the browser";
+      if (state === "done") return what ? `Clicked ${what} in the browser` : "Clicked in the browser";
+      return what ? `Could not click ${what} in the browser` : "Could not click in the browser";
+    },
     run(args, ctx) {
       const ref = typeof args.ref === "string" ? args.ref.trim() : "";
-      if (!ref) return Promise.resolve(failure("ref is required: an element's ref from the last snapshot, such as e12."));
-      return browse("browser_click", { ref }, ctx);
+      const element = typeof args.element === "string" ? args.element.trim() : "";
+      if (!element) return Promise.resolve(failure("element is required: what you click, in words from its line in the snapshot."));
+      return browse("browser_click", ref ? { ref, element } : { element }, ctx);
     },
   },
   {
@@ -148,15 +168,17 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
     icon: AGENT_TOOL_INFO.browser.icon,
     description:
       "Type text into a field of the open page by its ref, replacing what it holds, or pick an option of a list by " +
-      "its text. With submit true, Enter is pressed after. Returns a new snapshot.",
+      "its text. Give as element the field's words from its snapshot line, such as its name: a ref that does not show " +
+      "them is not typed into. With submit true, Enter is pressed after. Returns a new snapshot.",
     parameters: {
       type: "object",
       properties: {
-        ref: { type: "string", description: "The field's ref from the last snapshot" },
+        ref: { type: "string", description: "The field's ref from the snapshot" },
+        element: elementParameter("The field"),
         text: { type: "string", description: "What to type, or the option to pick" },
         submit: { type: "boolean", description: "true to press Enter after typing. Default false" },
       },
-      required: ["ref", "text"],
+      required: ["ref", "element", "text"],
     },
     server: "browser",
     needs: ["tools"],
@@ -169,10 +191,12 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
     },
     run(args, ctx) {
       const ref = typeof args.ref === "string" ? args.ref.trim() : "";
-      if (!ref) return Promise.resolve(failure("ref is required: the field's ref from the last snapshot."));
+      const element = typeof args.element === "string" ? args.element.trim() : "";
+      if (!ref) return Promise.resolve(failure("ref is required: the field's ref from the snapshot."));
+      if (!element) return Promise.resolve(failure("element is required: the field, in words from its line in the snapshot."));
       if (typeof args.text !== "string") return Promise.resolve(failure("text is required."));
       const submit = args.submit === true || args.submit === "true";
-      return browse("browser_type", { ref, text: args.text, submit }, ctx);
+      return browse("browser_type", { ref, element, text: args.text, submit }, ctx);
     },
   },
   {
@@ -258,6 +282,34 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
     effects: BROWSING,
     label: labels("Taking a screenshot in the browser", "Took a screenshot in the browser", "Could not take a screenshot in the browser"),
     run: (_args, ctx) => browse("browser_screenshot", {}, ctx),
+  },
+  {
+    name: "browser_click_point",
+    icon: AGENT_TOOL_INFO.browser_screenshot.icon,
+    description:
+      "Click a point of the page, in the pixels of the last screenshot, for what the snapshot has no ref for, such " +
+      "as a map or a canvas. Use browser_click for anything with a ref. Returns a new snapshot.",
+    parameters: {
+      type: "object",
+      properties: {
+        x: { type: "number", description: "Pixels from the left of the screenshot" },
+        y: { type: "number", description: "Pixels from the top of the screenshot" },
+      },
+      required: ["x", "y"],
+    },
+    server: "browser",
+    needs: ["tools", "vision"],
+    timeoutMs: BROWSER_TIMEOUT_MS,
+    effects: BROWSING,
+    label: labels("Clicking a point in the browser", "Clicked a point in the browser", "Could not click a point in the browser"),
+    run(args, ctx) {
+      const x = Number(args.x);
+      const y = Number(args.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) {
+        return Promise.resolve(failure("x and y are required: a point of the last screenshot, in its pixels."));
+      }
+      return browse("browser_click_point", { x, y }, ctx);
+    },
   },
   {
     name: "browser_back",

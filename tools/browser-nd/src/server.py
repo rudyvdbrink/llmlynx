@@ -98,14 +98,40 @@ async def browser_open(url: Annotated[str, Field(description="The http or https 
     return await run("browser_open", lambda: tools.open(url, user, session, max_chars))
 
 
-@server.tool(description="A snapshot of the open page: its accessibility tree with refs for the elements to click or type into.", structured_output=False)
+@server.tool(description="A snapshot of the open page: its accessibility tree with refs for the elements to click or type into. "
+    "An element keeps its ref while the page is open.", structured_output=False)
 async def browser_snapshot(user: User, session: Chat, max_chars: MaxChars = DEFAULT_MAX_CHARS) -> list:
     return await run("browser_snapshot", lambda: tools.snapshot(user, session, max_chars))
 
 
-@server.tool(description="Clicks the element with this ref, waits for the page to settle, and returns a new snapshot.", structured_output=False)
-async def browser_click(ref: Annotated[str, Field(description="A ref from the last snapshot, such as e12")], user: User, session: Chat, max_chars: MaxChars = DEFAULT_MAX_CHARS) -> list:
-    return await run("browser_click", lambda: tools.click(ref, user, session, max_chars))
+@server.tool(
+    description="Clicks an element, waits for the page to settle, and returns a new snapshot. The element is its ref, "
+    "checked against the words given for it; without a ref, the one element the snapshot shows by those words.",
+    structured_output=False,
+)
+async def browser_click(
+    user: User,
+    session: Chat,
+    ref: Annotated[str, Field(description="The element's ref from the snapshot, such as e12")] = "",
+    element: Annotated[str | None, Field(description="The element in words from its snapshot line, such as its name")] = None,
+    max_chars: MaxChars = DEFAULT_MAX_CHARS,
+) -> list:
+    return await run("browser_click", lambda: tools.click(ref, user, session, max_chars, element))
+
+
+@server.tool(
+    description="Clicks a point of the open page's viewport, in the pixels of a screenshot, waits for the page to settle, "
+    "and returns a new snapshot. For what the snapshot has no element for, such as a map or a canvas.",
+    structured_output=False,
+)
+async def browser_click_point(
+    x: Annotated[float, Field(description="Pixels from the left of the screenshot")],
+    y: Annotated[float, Field(description="Pixels from the top of the screenshot")],
+    user: User,
+    session: Chat,
+    max_chars: MaxChars = DEFAULT_MAX_CHARS,
+) -> list:
+    return await run("browser_click_point", lambda: tools.click_point(x, y, user, session, max_chars))
 
 
 @server.tool(description="Types text into the element with this ref, replacing what it holds; with submit, presses Enter after.", structured_output=False)
@@ -115,9 +141,10 @@ async def browser_type(
     user: User,
     session: Chat,
     submit: Annotated[bool, Field(description="Press Enter after typing")] = False,
+    element: Annotated[str | None, Field(description="The field in words from its snapshot line, such as its name")] = None,
     max_chars: MaxChars = DEFAULT_MAX_CHARS,
 ) -> list:
-    return await run("browser_type", lambda: tools.type(ref, text, submit, user, session, max_chars))
+    return await run("browser_type", lambda: tools.type(ref, text, submit, user, session, max_chars, element))
 
 
 @server.tool(description="Presses a key on the open page: Enter, Escape, Tab, ArrowDown, ArrowUp and such.", structured_output=False)

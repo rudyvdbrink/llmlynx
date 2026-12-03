@@ -43,6 +43,7 @@ export const LEGACY_TOOL_NAMES: Record<string, AgentToolName> = { web_read_rende
 export type ToolName =
   | AgentToolName
   | BrowserToolName
+  | "browser_click_point"
   | "share_file"
   | "view_image"
   | "undo_file"
@@ -202,7 +203,7 @@ export function isAgentTool(value: unknown): value is AgentToolName {
 export function toolIcon(name: string): ToolIcon {
   if (["share_file", "view_image", "undo_file", "search_workspace", "edit_files", "update_notes"].includes(name)) return "file";
   if (name === "read_run_log") return "code";
-  if ((BROWSER_TOOL_NAMES as readonly string[]).includes(name)) return "globe";
+  if ((BROWSER_TOOL_NAMES as readonly string[]).includes(name) || name === "browser_click_point") return "globe";
   return isAgentTool(name) ? AGENT_TOOL_INFO[name].icon : "spanner";
 }
 
