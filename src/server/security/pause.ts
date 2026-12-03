@@ -1,10 +1,10 @@
 // Replies that wait for the user's choice: about flagged content from the
 // internet ("flagged": remove it and continue, or stop), or, in a tainted
 // chat, about running code ("approval": run it, or go on without). A pause
-// lives as long as the attempt it belongs to runs (see
-// server/chat/attempts.ts): it ends as "stop" when the chat is stopped, the
-// client is gone, or nobody answers in time. Only the user it was opened for
-// can answer it, once.
+// lives as long as the reply it belongs to runs (see server/chat/jobs.ts),
+// also while nobody watches it: it ends as "stop" when the reply is stopped,
+// or nobody answers in time. Only the user it was opened for can answer it,
+// once, from any of their devices.
 
 import { randomUUID } from "node:crypto";
 import type { ApprovalDecision, PauseDecision } from "@/lib/types";

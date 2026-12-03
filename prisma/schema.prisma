@@ -59,6 +59,8 @@ model Conversation {
   sandboxPackages SandboxPackage[]
   sandboxLocks    SandboxLock[]
   sandboxRepos    SandboxRepo[]
+  // The messages the user sent while a reply ran, which are sent when it ends
+  queued          QueuedMessage[]
 
   @@index([userId, updatedAt])
 }
@@ -170,6 +172,25 @@ model Upload {
 
   @@index([userId])
   @@index([createdAt])
+}
+
+// A message the user sent while a reply of its conversation ran: it is sent
+// when that reply ends, oldest first (see server/chat/queue.ts). Until then
+// its files stay drafts (Upload).
+model QueuedMessage {
+  id             String       @id @default(uuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  content        String
+  model          String       // what it is sent to: a selection, such as "ollama:<name>" or "agent:<id>" (see lib/selection.ts)
+  uploads        Json?        // its files: the cards of its drafts, [{ id, name, mimeType, size }], in order
+  requestId      String?      // of the send, so that sending it again does not queue it twice
+  error          String?      // why it could not be sent when its turn came; it then waits for the user
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([userId])
 }
 
 // A run of code (run_code) or an install of packages (install_packages) in a

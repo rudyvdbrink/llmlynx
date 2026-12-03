@@ -7,6 +7,7 @@
 import type { Prisma } from "@prisma/client";
 import { mimeTypeOf } from "@/lib/files";
 import { prisma } from "@/server/db/prisma";
+import { queuedUploadIds } from "@/server/chat/queue";
 import { createAuditLog } from "@/server/security/audit";
 import { checkFile } from "@/server/security/engine";
 import { DRAFT_MAX_AGE_MS, MAX_UPLOADS_AT_ONCE } from "@/server/security/limits";
@@ -45,7 +46,8 @@ const inTurn = createLimiter(MAX_UPLOADS_AT_ONCE);
 
 /**
  * Checks a file the user attached and stores it as a draft, unless it has a
- * virus or could not be checked. Drafts older than a day are deleted first.
+ * virus or could not be checked. Drafts older than a day are deleted first,
+ * but for those of queued messages.
  * Throws only when `signal` aborts (the user removed the file again).
  */
 export async function receiveUpload({
@@ -59,7 +61,9 @@ export async function receiveUpload({
   data: Uint8Array<ArrayBuffer>;
   signal: AbortSignal;
 }): Promise<UploadOutcome> {
-  await prisma.upload.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - DRAFT_MAX_AGE_MS) } } });
+  // Not those of messages that wait for a reply to end (see server/chat/queue.ts)
+  const queued = await queuedUploadIds();
+  await prisma.upload.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - DRAFT_MAX_AGE_MS) }, id: { notIn: queued } } });
   const audit = createAuditLog(userId, null);
   try {
     return await inTurn(async (): Promise<UploadOutcome> => {

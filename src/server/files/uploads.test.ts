@@ -226,7 +226,7 @@ describe("sending a message with files", () => {
 
     const first = await sent([idOf(await upload(userId, "The file."))]);
     const again = await sent([idOf(await upload(userId, "The file."))]);
-    expect(again).toEqual({ messageId: first.messageId, resent: true });
+    expect(again).toEqual({ messageId: first.messageId, position: first.position, resent: true });
     expect(await prisma.messageAttachment.count({ where: { messageId: first.messageId } })).toBe(1);
     expect(await draftsOf(userId)).toEqual([]);
   });

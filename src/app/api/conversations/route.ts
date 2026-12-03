@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/auth/session";
+import { emitUserEvent } from "@/server/chat/events";
 import { jsonError, optionalString, readJsonObject } from "@/server/http";
 
 const SUMMARY_SELECT = { id: true, title: true, model: true, pinnedAt: true, cost: true, createdAt: true, updatedAt: true } as const;
@@ -76,6 +77,7 @@ export async function POST(req: Request) {
       },
       select: SUMMARY_SELECT,
     });
+    emitUserEvent(user.id, { changed: { conversationId: convo.id } });
 
     return NextResponse.json({ conversation: convo });
   } catch {

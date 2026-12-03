@@ -6,7 +6,7 @@ import { isNarrowViewport, scrollRoom } from "@/lib/viewport";
 import { PaperclipIcon, XIcon } from "@/components/icons";
 import { acceptAttribute, fileKind, fileProblem, formatSize, MAX_FILES_PER_MESSAGE, type AttachAccept } from "@/lib/files";
 import type { ContextFill } from "@/lib/types";
-import type { SentFile } from "../hooks/useChat";
+import type { Returned, SentFile } from "../hooks/useChat";
 import { composerDrop } from "../hooks/useAutoScroll";
 import ContextIndicator from "./ContextIndicator";
 import { TypeIcon } from "./FileCards";
@@ -37,6 +37,7 @@ const ICON_SIZE = 20;
 type Attached = {
   key: number;
   file: File;
+  size?: number; // of a draft that came back without the browser's copy (`file` then holds no data)
   preview: string | null;
   status: "checking" | "ready" | "failed";
   id?: string;
@@ -53,11 +54,16 @@ function deleteDraft(id: string) {
 // the message list or the sidebar. `accept` says which files the chat takes
 // (an agent's, `agentId`); null hides the attach button. `context` is how full
 // the model's context window is; null, when that is not known, hides its indicator.
+// While a reply streams (`isStreaming`), a message the user sends waits for it
+// to end (see useChat.ts), and the button stops the reply while nothing is typed.
+// `returned` are messages the user took back from waiting, which come back
+// here, before what is typed.
 export default function Composer({
   isStreaming,
   agentId,
   accept,
   context,
+  returned,
   onSend,
   onCompact,
   onCancel,
@@ -66,6 +72,7 @@ export default function Composer({
   agentId: string | null;
   accept: AttachAccept | null;
   context: ContextFill | null;
+  returned: { key: number; items: Returned[] } | null;
   onSend: (text: string, files: SentFile[]) => void;
   onCompact: (keep: string) => void; // /compact was sent, with what to keep after it
   onCancel: () => void;
@@ -170,8 +177,8 @@ export default function Composer({
     return () => window.removeEventListener("resize", onResize);
   }, [fit]);
 
-  // The textarea is disabled while streaming and loses focus. Give it back when
-  // the reply completes (not on mobile, where focus opens the keyboard).
+  // Sending takes the focus away (to close the on-screen keyboard). Give it back
+  // when the reply completes (not on mobile, where focus opens the keyboard).
   const wasStreaming = useRef(isStreaming);
   useEffect(() => {
     const ta = textAreaRef.current;
@@ -181,6 +188,38 @@ export default function Composer({
     }
     wasStreaming.current = isStreaming;
   }, [isStreaming]);
+
+  // Messages taken back from waiting: their text goes before what is typed, and their files are attached again
+  const restored = useRef(returned?.key ?? 0);
+  useEffect(() => {
+    if (!returned || returned.key === restored.current) return;
+    restored.current = returned.key;
+    const text = returned.items.map((item) => item.content.trim()).filter(Boolean).join("\n\n");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the messages come back from the server, outside the composer
+    if (text) setInput((typed) => (typed.trim() ? `${text}\n\n${typed}` : text));
+    const files = returned.items.flatMap((item) => item.files);
+    if (files.length) {
+      setFiles([
+        ...filesRef.current,
+        ...files.map(
+          (f): Attached => ({
+            key: nextKey.current++,
+            file: f.file ?? new File([], f.name, { type: f.mimeType }),
+            ...(f.file ? {} : { size: f.size }),
+            preview: f.file && fileKind(f.name) === "image" ? URL.createObjectURL(f.file) : null,
+            status: "ready",
+            id: f.id,
+            check: new AbortController(),
+          })
+        ),
+      ]);
+    }
+    const ta = textAreaRef.current;
+    if (ta && !isNarrowViewport()) {
+      ta.focus();
+      requestAnimationFrame(() => ta.setSelectionRange(ta.value.length, ta.value.length));
+    }
+  }, [returned]);
 
   // When the composer goes: free the previews, which are the browser's own copies
   // of the images, stop the checks, and delete the drafts that were not sent
@@ -290,7 +329,7 @@ export default function Composer({
 
   function submit() {
     const files = filesRef.current;
-    if (isStreaming || waiting) return;
+    if (waiting) return;
     // A command, not a message: files that are attached stay for the next message
     const command = COMPACT.exec(input.trim());
     if (command) {
@@ -318,10 +357,10 @@ export default function Composer({
         submit();
       }}
       onDragOver={(e) => {
-        if (canAttach && !isStreaming && e.dataTransfer.types.includes("Files")) e.preventDefault();
+        if (canAttach && e.dataTransfer.types.includes("Files")) e.preventDefault();
       }}
       onDrop={(e) => {
-        if (!canAttach || isStreaming || !e.dataTransfer.files.length) return;
+        if (!canAttach || !e.dataTransfer.files.length) return;
         e.preventDefault();
         addFiles([...e.dataTransfer.files]);
       }}
@@ -351,14 +390,13 @@ export default function Composer({
                   {a.message}
                 </span>
               ) : (
-                <span className={styles.attachedSize}>{formatSize(a.file.size)}</span>
+                <span className={styles.attachedSize}>{formatSize(a.size ?? a.file.size)}</span>
               )}
               <button
                 type="button"
                 className={styles.attachedRemove}
                 aria-label={`Remove ${a.file.name}`}
                 onClick={() => removeFile(a.key)}
-                disabled={isStreaming}
               >
                 <XIcon size={14} />
               </button>
@@ -375,7 +413,6 @@ export default function Composer({
         <textarea
           ref={textAreaRef}
           value={input}
-          disabled={isStreaming}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             // Enter sends, Shift+Enter adds a newline. Ignore Enter while an IME is composing.
@@ -417,14 +454,13 @@ export default function Composer({
                 aria-label="Attach files"
                 title="Attach files"
                 className={styles.composerButton}
-                disabled={isStreaming}
                 onClick={() => fileInputRef.current?.click()}
               >
                 <PaperclipIcon size={ICON_SIZE} />
               </button>
             </>
           )}
-          {isStreaming ? (
+          {isStreaming && !sendable && !waiting ? (
             <button
               type="button"
               aria-label="Stop response"

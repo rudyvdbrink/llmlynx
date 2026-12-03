@@ -10,7 +10,7 @@ import { parseSelection, toSelection } from "@/lib/selection";
 import { SANDBOX_TOOL_NAMES } from "@/lib/agentTools";
 import type { SessionUser } from "@/lib/types";
 import { useConversations } from "./hooks/useConversations";
-import { useChat } from "./hooks/useChat";
+import { useChat, type Returned } from "./hooks/useChat";
 import { useAttachAccept } from "./hooks/useAttachAccept";
 import { useComposerGlide } from "./hooks/useComposerGlide";
 import MessageList from "./components/MessageList";
@@ -58,12 +58,38 @@ export default function ChatClientPage({
     newConversation,
   } = useConversations(selection, setSelection);
 
+  // Messages the user took back (or stopped), which go back into the composer
+  const [returned, setReturned] = useState<{ key: number; items: Returned[] } | null>(null);
+  const onReturned = useCallback((items: Returned[]) => setReturned((r) => ({ key: (r?.key ?? 0) + 1, items })), []);
+
   // Chat state (messages + streaming)
-  const { messages, isStreaming, replyStatus, toolsDone, context, send, compact, undoCompact, cancel, loadHistory, noteFailure, reset } = useChat({
+  const {
+    messages,
+    queue,
+    isStreaming,
+    replyStatus,
+    toolsDone,
+    context,
+    send,
+    compact,
+    undoCompact,
+    cancel,
+    cancelQueued,
+    loadHistory,
+    noteFailure,
+    reset,
+  } = useChat({
+    conversationId: activeConversationId,
     selection,
     ensureConversation,
     refreshConversations,
     setLiveCost: conversationList.setLiveCost,
+    onReturned,
+    // Deleted on another device: the chat starts anew, and what the user typed stays
+    onRemoved: () => {
+      newConversation();
+      reset();
+    },
   });
 
   // A conversation is being opened: the chat says so in place of the messages
@@ -77,7 +103,7 @@ export default function ChatClientPage({
       setOpening(true);
       try {
         const opened = await openConversation(id);
-        if (count === opens.current) loadHistory(opened.messages, opened.context);
+        if (count === opens.current) loadHistory(opened);
       } catch {
         if (count === opens.current) noteFailure(OPEN_FAILED);
       } finally {
@@ -139,9 +165,8 @@ export default function ChatClientPage({
     setComposerKey((k) => k + 1);
   }
 
-  // Handlers bridging conversations <> chat
+  // Handlers bridging conversations <> chat. A reply that runs goes on on the server meanwhile
   async function handleOpenConversation(id: string) {
-    if (isStreaming) return;
     await open(id);
   }
 
@@ -152,7 +177,6 @@ export default function ChatClientPage({
   }
 
   function handleNewConversation() {
-    if (isStreaming) return;
     newConversation();
     clearChat();
   }
@@ -192,6 +216,8 @@ export default function ChatClientPage({
       <div className={styles.chatArea}>
         <MessageList
           messages={messages}
+          queue={queue}
+          onCancelQueued={cancelQueued}
           isStreaming={isStreaming}
           replyStatus={replyStatus}
           opening={opening}
@@ -204,6 +230,7 @@ export default function ChatClientPage({
             agentId={chosen.kind === "agent" ? chosen.value : null}
             accept={accept}
             context={context}
+            returned={returned}
             onSend={send}
             onCompact={compact}
             onCancel={cancel}

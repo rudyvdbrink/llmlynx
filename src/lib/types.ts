@@ -84,6 +84,17 @@ export type ReplyStatus = "reading" | "loading" | "thinking" | "compacting";
 // tokens of the `full` ones at which older steps are cleared or summarised.
 export type ContextFill = { used: number; full: number };
 
+// Work that runs for a conversation on the server, apart from the request that
+// started it (see server/chat/jobs.ts): a reply, or a compaction the user asked
+// for. `after` is the position of the conversation's last step before the
+// job's own steps; `requestId` is that of the send that started it.
+export type JobInfo = { id: string; kind: "reply" | "compact"; after: number; requestId?: string };
+
+// A message the user sent while a reply ran, which is sent when the
+// conversation's job ends (see server/chat/queue.ts). `error` says why it
+// could not be sent then: it waits until the user cancels it.
+export type QueueItem = { id: string; content: string; files?: FileCard[]; error?: string; requestId?: string };
+
 export type SessionUser = { id: string; email: string };
 
 export type ConversationSummary = {
@@ -111,6 +122,10 @@ export type ConversationWithMessages = ConversationSummary & {
   }[];
   // How full the model's context window was after its last reply; null when that is not known
   context: ContextFill | null;
+  // The job that runs for it: `messages` end with the step before it, and /api/live sends the rest
+  job: JobInfo | null;
+  // The messages that wait for it
+  queue: QueueItem[];
 };
 
 export type AgentSummary = {
