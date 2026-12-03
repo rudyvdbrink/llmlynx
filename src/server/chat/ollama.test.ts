@@ -101,10 +101,11 @@ describe("a turn with no answer and no tool call", () => {
     expect(lines.filter((line) => line.message?.thinking).map((line) => line.message.thinking)).toEqual(["Let me look.", "\n\n", "Let me look."]);
   });
 
-  it("is asked for only once more: a second empty turn ends the reply, as it did before", async () => {
-    const { requests } = await chat([thinking, empty], [thinking, empty]);
+  it("is asked for only once more: a second empty turn ends the reply, and the user is told", async () => {
+    const { lines, requests } = await chat([thinking, empty], [thinking, empty]);
 
     expect(requests).toHaveLength(2);
+    expect(lines.filter((line) => line.error).map((line) => line.error)).toEqual(["The model did not give an answer."]);
   });
 });
 

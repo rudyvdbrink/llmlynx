@@ -7,6 +7,7 @@ tool surface.
 import asyncio
 import json
 import logging
+import re
 import time
 from typing import Any
 from urllib.parse import quote
@@ -15,6 +16,7 @@ from mcp_types import BlobResourceContents, EmbeddedResource, ImageContent, Text
 from nodriver import cdp
 
 import download as downloads
+import intent
 import page
 import snapshot as snapshots
 from blocked import refused
@@ -23,7 +25,7 @@ from fetch import Download
 from fetch import download as fetch_direct
 from frames import GONE, Frames
 from sessions import Manager, Session
-from snapshot import Ref
+from snapshot import Entry, Ref, RefBook
 from urlcheck import ToolError, check_url
 
 log = logging.getLogger("llmlynx-browser.tools")
@@ -78,6 +80,88 @@ SELECT_JS = """function (wanted) {
   }
   return "other";
 }"""
+# Where to click a node (an element, or a text node), in its document's viewport: points on it that the hit test
+# gives to it and not to a control inside it nor to something over it; and what covers it when no point is free.
+# `control` aims at a control's middle first; anything else is aimed at its text first, as a person clicks a mail
+# in a list on its subject. `prefer` is a point to keep while it stays free.
+POINT_JS = """function (control, prefer) {
+  const node = this;
+  const target = node.nodeType === 1 ? node : node.parentElement;
+  if (!target || !target.isConnected) return { gone: true };
+  const CONTROL = "a[href], button, input, select, textarea, summary, [role=button], [role=link], [role=checkbox], " +
+    "[role=radio], [role=switch], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], " +
+    "[role=option], [role=combobox], [role=textbox], [role=searchbox], [contenteditable=''], [contenteditable=true]";
+  const up = (n) => n.parentNode || n.host || null;
+  // A closed shadow tree hides its inside from the hit test: a hit on its host counts for what the target holds there
+  const closedHost = (n) => { for (let m = up(target); m; m = up(m)) if (m.nodeType === 11 && m.host === n) return !n.shadowRoot; return false; };
+  const within = (n) => { if (closedHost(n)) return true; for (let m = n; m; m = up(m)) if (m === target) return true; return false; };
+  const nested = (n) => { for (let m = n; m && m !== target; m = up(m)) if (m.nodeType === 1 && m.matches(CONTROL)) return m; return null; };
+  const hitAt = (x, y) => {
+    let hit = document.elementFromPoint(x, y);
+    while (hit && hit.shadowRoot) { const deeper = hit.shadowRoot.elementFromPoint(x, y); if (!deeper || deeper === hit) break; hit = deeper; }
+    return hit;
+  };
+  const points = [];
+  if (prefer) points.push(prefer);
+  const add = (r, fx, fy) => { if (r.width >= 1 && r.height >= 1) points.push([r.left + r.width * fx, r.top + r.height * fy]); };
+  const textRects = () => {
+    const out = [];
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let t = node.nodeType === 3 ? node : walker.nextNode(); t && out.length < 6; t = node.nodeType === 3 ? null : walker.nextNode()) {
+      if (!t.textContent.trim() || nested(t.parentElement)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(t);
+      for (const r of range.getClientRects()) { out.push(r); if (out.length >= 6) break; }
+    }
+    return out;
+  };
+  const own = node.nodeType === 1 ? Array.from(target.getClientRects()) : [];
+  if (control) for (const r of own) add(r, 0.5, 0.5);
+  for (const r of textRects()) add(r, 0.5, 0.5);
+  for (const r of own) { add(r, 0.5, 0.5); for (const fy of [0.3, 0.7]) for (const fx of [0.15, 0.5, 0.85]) add(r, fx, fy); }
+  if (!points.length) return { none: true };
+  const good = [];
+  let blocker = null;
+  for (const [x, y] of points) {
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+    const hit = hitAt(x, y);
+    if (!hit) continue;
+    if (within(hit) && !nested(hit)) {
+      if (!good.some(([a, b]) => a === x && b === y)) good.push([x, y]);
+      if (good.length >= 3) break;
+    } else if (!within(hit) && !blocker) blocker = hit;
+  }
+  const say = (el) => {
+    const text = (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().replace(/\\s+/g, " ").slice(0, 60);
+    return el.tagName.toLowerCase() + (text ? ` "${text}"` : "");
+  };
+  return { points: good, blocker: blocker ? say(blocker) : null };
+}"""
+# Run on an iframe element: the top left of its content box in its document's viewport, and, given a point there,
+# whether the hit test gives the point to it
+OWNER_JS = """function (at) {
+  const box = this.getBoundingClientRect(), style = getComputedStyle(this);
+  const left = box.left + this.clientLeft + (parseFloat(style.paddingLeft) || 0);
+  const top = box.top + this.clientTop + (parseFloat(style.paddingTop) || 0);
+  if (!at) return [left, top, true];
+  let hit = document.elementFromPoint(at[0], at[1]);
+  while (hit && hit.shadowRoot) { const deeper = hit.shadowRoot.elementFromPoint(at[0], at[1]); if (!deeper || deeper === hit) break; hit = deeper; }
+  return [left, top, hit === this];
+}"""
+CENTER_JS = """function () {
+  const el = this.nodeType === 1 ? this : this.parentElement;
+  if (el) el.scrollIntoView({ block: "center", inline: "center" });
+}"""
+TEXT_JS = """function () { return ((this.innerText || this.textContent) || "").slice(0, 20000); }"""
+# What a point of the viewport shows: the element the hit test gives it to, in words
+AT_POINT_JS = """(([x, y]) => {
+  let hit = document.elementFromPoint(x, y);
+  while (hit && hit.shadowRoot) { const deeper = hit.shadowRoot.elementFromPoint(x, y); if (!deeper || deeper === hit) break; hit = deeper; }
+  if (!hit) return "";
+  if (hit.tagName === "IFRAME" || hit.tagName === "FRAME") return "an iframe";
+  const text = (hit.getAttribute("aria-label") || hit.innerText || hit.value || hit.title || hit.alt || "").trim().replace(/\\s+/g, " ").slice(0, 60);
+  return hit.tagName.toLowerCase() + (text ? ` "${text}"` : "");
+})(%s)"""
 
 
 def size_text(n: int) -> str:
@@ -118,6 +202,7 @@ class Tools:
             session.tab = tab
             session.page = state
             session.frames = Frames(tab)
+            session.book = RefBook()
             await downloads.enable(session)
         return session
 
@@ -131,7 +216,14 @@ class Tools:
     # --- results
 
     async def _result(
-        self, session: Session, max_chars: int, *, since: float, visible: tuple[float, float] | None = None, extra: list[str] | None = None
+        self,
+        session: Session,
+        max_chars: int,
+        *,
+        since: float,
+        visible: tuple[float, float] | None = None,
+        extra: list[str] | None = None,
+        note_unchanged: bool = False,
     ) -> list[Any]:
         tab, state = session.tab, session.page
         files, notes = await downloads.collect(session, since) if session.downloads else ([], [])
@@ -164,14 +256,22 @@ class Tools:
                 lines[0] = page.describe(info)
                 # After a click, the widget's markup stays: the page's own title and text decide
                 blocked = await page.blocked(tab, state, info, markup=not clicked)
+        book: RefBook = session.book
+        if session.book_navigations != state.navigations:
+            # Another document: its elements get new refs, and the old ones are known as gone
+            book.new_document()
+            session.book_navigations = state.navigations
         if blocked:
-            session.refs = {}
+            book.new_document()
+            session.shown, session.texts, session.last_snapshot = {}, [], ""
             lines.append(blocked)
             text = "\n".join(lines)
         else:
             room = max(MIN_SNAPSHOT_CHARS, max_chars - HEADER_ROOM)
-            snap = await snapshots.capture(tab, page_url=info.url, max_chars=room, visible=visible, frames=session.frames)
-            session.refs = snap.refs
+            snap = await snapshots.capture(tab, page_url=info.url, max_chars=room, visible=visible, frames=session.frames, book=book)
+            if note_unchanged and snap.text == session.last_snapshot:
+                lines.append("The page did not change.")
+            session.shown, session.texts, session.last_snapshot = snap.entries, snap.texts, snap.text
             text = "\n".join(lines) + "\n\n" + snap.text
         return [TextContent(text=text)] + [file_content(f) for f in files]
 
@@ -183,40 +283,90 @@ class Tools:
         else:
             await page.settle(state, CLICK_SETTLE_S)
 
-    # --- element helpers
+    # --- what a call means: its ref, checked against the page and the model's words
 
-    def _node(self, session: Session, ref: str) -> Ref:
+    def _entry(self, session: Session, ref: str) -> Entry:
+        """What `ref` stands for, while it still stands for an element of the page."""
         ref = (ref or "").strip()
-        node = session.refs.get(ref)
-        if node is None or node.backend < 0:
-            if not session.refs:
+        book: RefBook = session.book
+        entry = book.entries.get(ref)
+        if entry is None or entry.node.backend < 0:
+            number = re.fullmatch(r"e(\d+)", ref)
+            if number and int(number[1]) < book.first:
+                raise ToolError(f"{ref} was on an earlier page. Nothing was done. Use a ref of the newest snapshot.")
+            if not book.entries:
                 raise ToolError("There are no refs yet: take a snapshot of the page first (browser_snapshot).")
-            raise ToolError(f"Unknown ref {ref or '(none)'}. Refs come from the last snapshot; take a new one if the page changed.")
-        return node
+            raise ToolError(f"Unknown ref {ref or '(none)'}. Nothing was done. Use a ref of the newest snapshot.")
+        now = book.current.get(entry.node)
+        if now != ref:
+            what = f": that element is now {now}, {book.entries[now].describe()}" if now in book.entries else ""
+            raise ToolError(f"{ref} has changed since that snapshot{what}. Nothing was done. Use the refs of the newest snapshot.")
+        return entry
 
-    async def _center(self, session: Session, node: Ref) -> tuple[float, float] | None:
-        """Where the node is in the tab's viewport, scrolled into view; None when it has no box."""
-        frames: Frames = session.frames
-        conn = frames.connection(node.frame)
-        backend = cdp.dom.BackendNodeId(node.backend)
+    @staticmethod
+    def _check_words(ref: str, entry: Entry, element: str | None) -> None:
+        """Refuses a ref whose element shows none of the model's words for it: the model mixed up its refs."""
+        if element is None:
+            return
+        shown = entry.label or entry.describe()
+        if not intent.words(shown):
+            # Nothing of its own to tell it by, such as an icon button: what holds it tells
+            shown = f"{shown} {entry.context}"
+            if not intent.words(shown):
+                return
+        if intent.fits(element, shown):
+            return
+        raise ToolError(
+            f'{ref} is {entry.describe()}, which does not match "{element}". Nothing was done. Find what you mean in the '
+            "newest snapshot and use its ref, with words from its line as element."
+        )
+
+    async def _check_live(self, ref: str, session: Session, entry: Entry) -> None:
+        """Refuses a ref whose element no longer shows what the snapshot showed: the page changed it since."""
+        conn = session.frames.connection(entry.node.frame)
+        gone = ToolError(f"{ref} is no longer on the page. Nothing was done. Take a new snapshot.")
         try:
-            await conn.send(cdp.dom.scroll_into_view_if_needed(backend_node_id=backend))
+            nodes = await conn.send(cdp.accessibility.get_partial_ax_tree(backend_node_id=cdp.dom.BackendNodeId(entry.node.backend), fetch_relatives=False))
         except Exception:  # noqa: BLE001
-            pass
-        try:
-            box = await conn.send(cdp.dom.get_box_model(backend_node_id=backend))
-            dx, dy = await frames.offset(node.frame)
-        except ToolError:
-            raise
-        except Exception:  # noqa: BLE001
-            return None
-        quad = list(box.content)
-        if len(quad) < 8:
-            return None
-        x = sum(quad[0::2]) / 4 + dx
-        y = sum(quad[1::2]) / 4 + dy
-        width, height = await page.viewport(session.tab)
-        return min(max(x, 1.0), width - 1.0), min(max(y, 1.0), height - 1.0)
+            raise gone from None
+        node = next((n for n in nodes if n.backend_dom_node_id is not None and int(n.backend_dom_node_id) == entry.node.backend), None)
+        if node is None:
+            raise gone
+        name = snapshots._clean(snapshots._value(node.name))
+        same = snapshots._key(name) == snapshots._key(entry.name)
+        if same and entry.text:
+            shows = await self._js_on(session, entry.node, TEXT_JS)
+            same = snapshots._key(entry.text.rstrip("…")) in snapshots._key(shows or "")
+        if not same:
+            now = f' "{snapshots._clean(name, 80)}"' if name else " something else"
+            raise ToolError(f"{ref} has changed since the snapshot: it was {entry.describe()}, it now shows{now}. Nothing was done. Take a new snapshot.")
+
+    async def _target(self, session: Session, ref: str | None, element: str | None) -> tuple[str | None, Entry]:
+        """The element a call means: its ref's, checked; or, without a ref, the one the snapshot shows by the words."""
+        if not (ref or "").strip() and element:
+            # Its snapshot line, given as element: the ref in it is the ref, the name in it the words
+            ref, words = intent.parse(element)
+            element = words or None if ref else words or element
+        if ref and ref.strip():
+            ref = ref.strip()
+            entry = self._entry(session, ref)
+            self._check_words(ref, entry, element)
+            await self._check_live(ref, session, entry)
+            return ref, entry
+        if not (element or "").strip():
+            raise ToolError("Say what to click: its ref from the snapshot, and its words as element.")
+        found = intent.find(element or "", session.shown, session.texts)
+        if isinstance(found, list):
+            if not found:
+                raise ToolError(f'Nothing in the newest snapshot shows "{element}". Nothing was done. Take a new snapshot, or scroll to find it.')
+            raise ToolError(f'More than one element shows "{element}": {"; ".join(found)}. Nothing was done. Use a ref, or more of the words.')
+        if found.ref is not None:
+            entry = self._entry(session, found.ref)
+            await self._check_live(found.ref, session, entry)
+            return found.ref, entry
+        return None, Entry(node=found.node, kind="the text", name=found.text)
+
+    # --- element helpers
 
     async def _js_on(self, session: Session, node: Ref, function: str, *args: Any) -> Any:
         conn = session.frames.connection(node.frame)
@@ -238,20 +388,83 @@ class Tools:
             raise ToolError("The element could not be used. Take a new snapshot.")
         return result.value if result is not None else None
 
-    async def _click_at(self, tab: Any, x: float, y: float) -> None:
+    async def _origin(self, session: Session, frame: str | None, point: tuple[float, float] | None = None) -> tuple[float, float, bool]:
+        """Where the document of `frame` starts in the tab's viewport; and whether `point` (in the tab's viewport)
+        reaches its iframe through every document around it, uncovered."""
+        x = y = 0.0
+        reaches = True
+        for _, info in session.frames.chain(frame):
+            at = [point[0] - x, point[1] - y] if point else None
+            left, top, hit = await self._js_on(session, Ref(info.owner, info.parent), OWNER_JS, at)
+            x, y = x + left, y + top
+            reaches = reaches and bool(hit)
+        return x, y, reaches
+
+    async def _aim(self, session: Session, node: Ref, control: bool, prefer: list[float] | None = None) -> tuple[float, float, list[float]] | None:
+        """Where to click the node: a point on it that nothing covers, in the tab's viewport, and in its own
+        document. A control is aimed at its middle; anything else at its text, away from the controls it holds.
+        None when it has no box to click."""
+        conn = session.frames.connection(node.frame)
+        try:
+            await conn.send(cdp.dom.scroll_into_view_if_needed(backend_node_id=cdp.dom.BackendNodeId(node.backend)))
+        except Exception:  # noqa: BLE001
+            pass
+        blocker = None
+        for attempt in range(2):
+            found = await self._js_on(session, node, POINT_JS, control, prefer)
+            if not isinstance(found, dict) or found.get("gone"):
+                raise ToolError(GONE)
+            if found.get("none"):
+                return None
+            ox, oy, _ = await self._origin(session, node.frame)
+            width, height = await page.viewport(session.tab)
+            for x, y in found.get("points") or []:
+                px, py = ox + x, oy + y
+                if not (0 <= px < width and 0 <= py < height):
+                    continue
+                if node.frame is not None and not (await self._origin(session, node.frame, (px, py)))[2]:
+                    continue
+                return px, py, [x, y]
+            blocker = found.get("blocker") or blocker
+            if attempt == 0:
+                # Away from a sticky bar or a frame's edge: into the middle of the view
+                await self._js_on(session, node, CENTER_JS)
+                prefer = None
+        if blocker:
+            raise ToolError(f"It is covered by {blocker}. Nothing was done. Close or move what covers it first, then try again.")
+        raise ToolError("It is not where it can be clicked: outside the view, or hidden. Nothing was done. Scroll to it, or take a new snapshot.")
+
+    async def _move(self, session: Session, x: float, y: float) -> None:
+        sx, sy = session.mouse
         for step in range(1, 4):
-            await tab.send(cdp.input_.dispatch_mouse_event("mouseMoved", x=x * step / 3, y=y * step / 3))
+            await session.tab.send(cdp.input_.dispatch_mouse_event("mouseMoved", x=sx + (x - sx) * step / 3, y=sy + (y - sy) * step / 3))
             await asyncio.sleep(0.02)
+        session.mouse = (x, y)
+
+    async def _press_at(self, tab: Any, x: float, y: float) -> None:
         await tab.send(cdp.input_.dispatch_mouse_event("mousePressed", x=x, y=y, button=cdp.input_.MouseButton.LEFT, buttons=1, click_count=1))
         await asyncio.sleep(0.05)
         await tab.send(cdp.input_.dispatch_mouse_event("mouseReleased", x=x, y=y, button=cdp.input_.MouseButton.LEFT, buttons=1, click_count=1))
 
-    async def _click_node(self, session: Session, node: Ref) -> None:
-        center = await self._center(session, node)
-        if center is None:
-            await self._js_on(session, node, "function () { this.click(); }")
+    async def _click_at(self, tab: Any, x: float, y: float) -> None:
+        for step in range(1, 4):
+            await tab.send(cdp.input_.dispatch_mouse_event("mouseMoved", x=x * step / 3, y=y * step / 3))
+            await asyncio.sleep(0.02)
+        await self._press_at(tab, x, y)
+
+    async def _click_node(self, session: Session, node: Ref, control: bool = True) -> None:
+        aim = await self._aim(session, node, control)
+        if aim is None:
+            await self._js_on(session, node, "function () { (this.nodeType === 1 ? this : this.parentElement).click(); }")
             return
-        await self._click_at(session.tab, *center)
+        x, y, local = aim
+        await self._move(session, x, y)
+        # What the pointer brought up (hover buttons, a menu) may now be under it: aim again, at the same spot if it is still free
+        again = await self._aim(session, node, control, prefer=local)
+        if again is not None and (again[0], again[1]) != (x, y):
+            x, y = again[0], again[1]
+            await self._move(session, x, y)
+        await self._press_at(session.tab, x, y)
 
     async def _press(self, tab: Any, key: str) -> None:
         if key not in KEYS:
@@ -294,30 +507,55 @@ class Tools:
             self.manager.touch(session)
             return await self._result(session, max_chars, since=time.monotonic())
 
-    async def click(self, ref: str, user: str, chat: str, max_chars: int) -> list[Any]:
+    async def click(self, ref: str | None, user: str, chat: str, max_chars: int, element: str | None = None) -> list[Any]:
         session = await self._open_session(user, chat)
         async with session.lock:
             self.manager.touch(session)
-            node = self._node(session, ref)
+            ref, entry = await self._target(session, ref, element)
             since = time.monotonic()
             before = session.page.navigations
-            await self._click_node(session, node)
+            await self._click_node(session, entry.node, control=entry.kind in snapshots.INTERACTIVE)
+            what = f"Clicked {entry.describe()}" + (f" [{ref}]." if ref else ".")
             await self._after_action(session, before)
-            result = await self._result(session, max_chars, since=since)
+            result = await self._result(session, max_chars, since=since, extra=[what], note_unchanged=True)
             self.manager.touch(session)
             return result
 
-    async def type(self, ref: str, text: str, submit: bool, user: str, chat: str, max_chars: int) -> list[Any]:
+    async def click_point(self, x: float, y: float, user: str, chat: str, max_chars: int) -> list[Any]:
+        """Clicks a point of the viewport, as the last screenshot shows it: for what has no element of its own
+        (a map, a canvas)."""
         session = await self._open_session(user, chat)
         async with session.lock:
             self.manager.touch(session)
-            node = self._node(session, ref)
+            width, height = await page.viewport(session.tab)
+            if not (0 <= x < width and 0 <= y < height):
+                raise ToolError(f"{x:g}, {y:g} is outside the screen, which is {int(width)} by {int(height)} pixels. Nothing was done.")
+            on = await page.evaluate(session.tab, AT_POINT_JS % json.dumps([x, y]), "")
+            since = time.monotonic()
+            before = session.page.navigations
+            await self._move(session, x, y)
+            await self._press_at(session.tab, x, y)
+            await self._after_action(session, before)
+            what = f"Clicked at {x:g}, {y:g}" + (f", on {on}." if on else ".")
+            result = await self._result(session, max_chars, since=since, extra=[what], note_unchanged=True)
+            self.manager.touch(session)
+            return result
+
+    async def type(self, ref: str, text: str, submit: bool, user: str, chat: str, max_chars: int, element: str | None = None) -> list[Any]:
+        session = await self._open_session(user, chat)
+        async with session.lock:
+            self.manager.touch(session)
+            if not (ref or "").strip():
+                raise ToolError("ref is required: the field's ref from the snapshot.")
+            ref, entry = await self._target(session, ref, element)
+            node = entry.node
             since = time.monotonic()
             before = session.page.navigations
             tab = session.tab
-            center = await self._center(session, node)
-            if center is not None:
-                await self._click_at(tab, *center)
+            aim = await self._aim(session, node, control=True)
+            if aim is not None:
+                await self._move(session, aim[0], aim[1])
+                await self._press_at(tab, aim[0], aim[1])
                 await asyncio.sleep(0.1)
             kind = await self._js_on(session, node, SELECT_JS, text)
             extra: list[str] = []
@@ -325,11 +563,12 @@ class Tools:
                 raise ToolError(f'No option "{text}" in that list. The snapshot shows its options.')
             if kind != "selected":
                 await tab.send(cdp.input_.insert_text(text))
+                extra.append(f"Typed into {entry.describe()} [{ref}].")
                 if submit:
                     await asyncio.sleep(0.1)
                     await self._press(tab, "Enter")
             else:
-                extra.append(f'Selected "{text}".')
+                extra.append(f'Selected "{text}" in {entry.describe()} [{ref}].')
             await self._after_action(session, before)
             result = await self._result(session, max_chars, since=since, extra=extra)
             self.manager.touch(session)
@@ -397,7 +636,9 @@ class Tools:
             )
             more = "This is the end of the page." if scroll["atEnd"] else "There is more below: scroll down with browser_scroll."
             data = await page.screenshot(tab)
-            return [TextContent(text=f"{page.describe(info)}\n{where} {more}"), ImageContent(data=data, mimeType="image/jpeg")]
+            width, height = await page.viewport(tab)
+            size = f"The image is {int(width)} by {int(height)} pixels: browser_click_point clicks a point of it."
+            return [TextContent(text=f"{page.describe(info)}\n{where} {more}\n{size}"), ImageContent(data=data, mimeType="image/jpeg")]
 
     async def back(self, user: str, chat: str, max_chars: int) -> list[Any]:
         session = await self._open_session(user, chat)

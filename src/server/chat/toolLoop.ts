@@ -52,6 +52,9 @@ const MAX_SAME_FAILURES = 3;
 // Most image files an { images } line names: the newest ones
 const MAX_IMAGE_FILES = 300;
 
+// What the user is told when the model ends the reply with no answer
+const NO_ANSWER = "The model did not give an answer.";
+
 const repeatedResult = (failures: number): ToolResult => ({
   text:
     `Error: not run: this exact call already failed ${failures} times. Do not call it again. Answer now with what ` +
@@ -398,14 +401,19 @@ export async function runToolLoop<Turn extends ModelTurn>({
     if (isCancelled() || turn?.content.trim()) return;
     const before = textForm(view.slice(0, replyStart(view)), new Set(), true);
     const last = await plainTurn(addToLastMessage(before, findingsNote(allResults)));
-    if (!isCancelled() && !last.content.trim()) sendError("The model did not give an answer.");
+    if (!isCancelled() && !last.content.trim()) sendError(NO_ANSWER);
   }
 
   for (let round = 1; ; round++) {
     if ((limited && used >= maxToolCalls) || givenUp) return answerWithoutTools();
 
     const turn = await request(true);
-    if (turn.calls.length === 0 || isCancelled()) return;
+    if (isCancelled()) return;
+    if (turn.calls.length === 0) {
+      // A turn with no answer and no call ends the reply with nothing to show: the user is told
+      if (!turn.content.trim()) sendError(NO_ANSWER);
+      return;
+    }
 
     const calls: StoredToolCall[] = turn.calls.map((c, i) => ({
       id: c.id || `call_${round}_${i}`,

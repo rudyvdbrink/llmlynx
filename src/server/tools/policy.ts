@@ -33,6 +33,8 @@ export function toolsFor(agent: { tools: unknown } | null, capabilities: string[
   const has = (name: ToolName) => names.includes(name);
   // The browser checkbox gives the browsing tools; the screenshot is one of them with a checkbox of its own
   if (has("browser")) names.push(...BROWSER_TOOL_NAMES);
+  // A point of a screenshot can be clicked when the screenshot can be seen
+  if (has("browser_screenshot")) names.push("browser_click_point");
   if (has("read_file") || has("edit_file")) names.push("search_workspace");
   if (has("edit_file") && (has("run_code") || has("git"))) names.push("edit_files");
   if (has("run_code") || has("edit_file")) names.push("undo_file");
@@ -104,10 +106,16 @@ export function toolGuidance(tools: ToolDefinition[], maxToolCalls: number): str
       "- Browse with the browser tools when a page needs JavaScript, a login, clicking or typing" +
         (has("web_read") ? ", or when web_read returns little or is refused" : "") +
         ": browser_open gives a snapshot with refs (e1, e2, ...) for browser_click and browser_type, and every action " +
-        "returns a new snapshot with new refs. The browser keeps this chat's cookies and logins."
+        "returns a new snapshot. With a ref, give the element's words from its line. The browser keeps this chat's " +
+        "cookies and logins."
     );
   }
-  if (has("browser_screenshot")) lines.push("- Take a screenshot with browser_screenshot when the layout, images or charts of the open page matter.");
+  if (has("browser_screenshot")) {
+    lines.push(
+      "- Take a screenshot with browser_screenshot when the layout, images or charts of the open page matter. " +
+        "browser_click_point clicks a point of it, for what has no ref, such as a map."
+    );
+  }
   if (hasFileTools(tools)) {
     lines.push("- Files the user attached are in their message. The list of files in your working memory gives the names to use with the file tools.");
   }

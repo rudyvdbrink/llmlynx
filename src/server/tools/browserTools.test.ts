@@ -47,7 +47,11 @@ describe("the browser checkbox", () => {
   it("gives the browsing tools, and the screenshot with its own checkbox", () => {
     const names = (tools: unknown) => toolsFor({ tools }, ["tools", "vision"]).map((t) => t.name).sort();
     expect(names(["browser"])).toEqual([...BROWSER_TOOL_NAMES, "read_result"].sort());
-    expect(names(["browser", "browser_screenshot"])).toEqual([...BROWSER_TOOL_NAMES, "browser_screenshot", "read_result"].sort());
+    // With the screenshot comes clicking a point of it, for what has no ref
+    expect(names(["browser", "browser_screenshot"])).toEqual(
+      [...BROWSER_TOOL_NAMES, "browser_click_point", "browser_screenshot", "read_result"].sort()
+    );
+    expect(toolsFor({ tools: ["browser", "browser_screenshot"] }, ["tools"]).map((t) => t.name)).not.toContain("browser_click_point");
     // A screenshot needs a page open in the browser
     expect(names(["browser_screenshot"])).toEqual([]);
     expect(names(["web_search"])).toEqual(["read_result", "web_search"]);
@@ -88,15 +92,24 @@ describe("a browsing call", () => {
       { name: "browser_open", url: "https://shop.example/dogs", user: chat.userId, session: chat.conversationId, max_chars: 8000 },
     ]);
     expect(fakes.guardTexts).toHaveLength(1);
-    const click = await chat.call("browser_click", { ref: "e1" });
+    const click = await chat.call("browser_click", { ref: "e1", element: "Buy" });
     expect(click.error).toBe(false);
-    expect(fakes.browserArgs[1]).toMatchObject({ name: "browser_click", ref: "e1", session: chat.conversationId });
+    expect(fakes.browserArgs[1]).toMatchObject({ name: "browser_click", ref: "e1", element: "Buy", session: chat.conversationId });
+    // Without a ref, the words alone find the element
+    await chat.call("browser_click", { element: "Buy" });
+    expect(fakes.browserArgs[2]).toMatchObject({ name: "browser_click", element: "Buy" });
+    expect(fakes.browserArgs[2]).not.toHaveProperty("ref");
   });
 
   it("refuses bad arguments before calling the server", async () => {
     const chat = await newChat();
     expect((await chat.call("browser_open", { url: "ftp://x" })).error).toBe(true);
     expect((await chat.call("browser_click", {})).error).toBe(true);
+    // The words for the element are what the server checks a ref against
+    expect((await chat.call("browser_click", { ref: "e1" })).text).toBe(
+      "Error: element is required: what you click, in words from its line in the snapshot."
+    );
+    expect((await chat.call("browser_type", { ref: "e1", text: "x" })).error).toBe(true);
     expect((await chat.call("browser_key", { key: "F13" })).error).toBe(true);
     expect(fakes.browserArgs).toEqual([]);
   });
@@ -130,7 +143,7 @@ describe("a file a click downloads", () => {
     fakes.pages.set("https://data.example/", 'button "Export CSV" [e1]');
     await chat.call("browser_open", { url: "https://data.example/" });
     fakes.clickDownload = { name: "export.csv", type: "text/csv", data: "a,b\n1,2\n" };
-    const result = await chat.call("browser_click", { ref: "e1" });
+    const result = await chat.call("browser_click", { ref: "e1", element: "Export" });
     expect(result.error).toBe(false);
     expect(result.text).toContain("Downloaded https://data.example/ to export.csv in the sandbox");
     expect(result.text).not.toContain("Downloaded: export.csv");
@@ -145,7 +158,7 @@ describe("a file a click downloads", () => {
     fakes.pages.set("https://data.example/", 'button "Export" [e1]');
     await chat.call("browser_open", { url: "https://data.example/" });
     fakes.clickDownload = { name: "bad.txt", type: "text/plain", data: VIRUS };
-    const result = await chat.call("browser_click", { ref: "e1" });
+    const result = await chat.call("browser_click", { ref: "e1", element: "Export" });
     expect(result.error).toBe(false);
     expect(result.text).toContain("bad.txt, was discarded: it was flagged as malware");
     expect(result.files).toEqual([]);
@@ -157,7 +170,7 @@ describe("a file a click downloads", () => {
     fakes.pages.set("https://data.example/", 'button "Export" [e1]');
     await chat.call("browser_open", { url: "https://data.example/" });
     fakes.clickDownload = { name: "notes.txt", type: "text/plain", data: `Hello. ${INJECTION}` };
-    const result = await chat.call("browser_click", { ref: "e1" });
+    const result = await chat.call("browser_click", { ref: "e1", element: "Export" });
     expect(result.text).toBe(WITHHELD_NOTICE);
     expect(result.security?.flag).toBe("injection");
     expect(result.pause).toBeDefined();
@@ -168,7 +181,7 @@ describe("a file a click downloads", () => {
     fakes.pages.set("https://data.example/", 'button "Export" [e1]');
     await chat.call("browser_open", { url: "https://data.example/" });
     fakes.clickDownload = { name: "photo.jpg", type: "image/jpeg", data: "<!DOCTYPE html><html><body>no</body></html>" };
-    const result = await chat.call("browser_click", { ref: "e1" });
+    const result = await chat.call("browser_click", { ref: "e1", element: "Export" });
     expect(result.error).toBe(false);
     expect(result.text).toContain("was not kept: the URL gave a web page");
     expect(result.files).toEqual([]);

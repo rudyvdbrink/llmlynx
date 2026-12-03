@@ -40,7 +40,12 @@ class Session:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     tab: Any = None  # the chat's open page (a nodriver Tab)
     page: Any = None  # its state (page.TabState)
-    refs: dict[str, Any] = field(default_factory=dict)  # ref -> its node in the last snapshot (snapshot.Ref)
+    book: Any = None  # the refs of its page (snapshot.RefBook)
+    book_navigations: int = -1  # the page's navigation count when the book was last used: another means a new document
+    shown: dict[str, Any] = field(default_factory=dict)  # ref -> its element (snapshot.Entry), in the last snapshot
+    texts: list[Any] = field(default_factory=list)  # the texts the last snapshot showed, with their nodes
+    last_snapshot: str = ""  # the text of the last snapshot, to tell whether an action changed the page
+    mouse: tuple[float, float] = (0.0, 0.0)  # where the mouse pointer is in the tab's viewport
     frames: Any = None  # the iframes of its page (frames.Frames)
     downloads: dict[str, Any] = field(default_factory=dict)  # guid -> download.Tracked
     dialogs: list[str] = field(default_factory=list)  # messages of dialogs the page opened since the last call

@@ -30,8 +30,11 @@ def rare(pairs):
     return SimpleNamespace(index=[i for i, _ in pairs], value=[v for _, v in pairs])
 
 
-def document(strings, frame, url, nodes, scroll_y=0.0, values=()):
-    """A DOMSnapshot document of `frame`: `nodes` is a list of (backend id, attributes, bounds or None)."""
+def document(strings, frame, url, nodes, scroll_y=0.0, values=(), parents=None, tags=None, cursors=None):
+    """A DOMSnapshot document of `frame`: `nodes` is a list of (backend id, attributes, bounds or None).
+
+    `parents` and `tags` give each node's parent index and tag; `cursors` the CSS cursor of laid-out nodes, by backend id.
+    """
 
     def s(text):
         strings.append(text)
@@ -52,13 +55,19 @@ def document(strings, frame, url, nodes, scroll_y=0.0, values=()):
         scroll_offset_y=scroll_y,
         nodes=SimpleNamespace(
             backend_node_id=[backend for backend, _, _ in nodes],
+            parent_index=list(parents) if parents is not None else [-1] * len(nodes),
+            node_name=[s(tag) for tag in tags or ["DIV"] * len(nodes)],
             attributes=attributes,
             current_source_url=None,
             input_value=rare([(index[b], s(v)) for b, v in values]),
             input_checked=None,
             is_clickable=None,
         ),
-        layout=SimpleNamespace(node_index=[i for i, _ in boxed], bounds=[list(box) for _, box in boxed]),
+        layout=SimpleNamespace(
+            node_index=[i for i, _ in boxed],
+            bounds=[list(box) for _, box in boxed],
+            styles=[[s((cursors or {}).get(nodes[i][0], "auto"))] for i, _ in boxed],
+        ),
     )
 
 
