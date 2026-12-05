@@ -60,10 +60,15 @@ def _shows(shown: str, word: str) -> bool:
     return any(len(word) - cut >= 4 and word[:-cut] in shown for cut in (1, 2))
 
 
-def fits(element: str, shown: str) -> bool:
-    """Whether the model's words for an element fit what the snapshot shows of it."""
-    shown = shown.lower()
-    return any(_shows(shown, word) for word in words(element))
+def fits(element: str, shown: str, name: str = "") -> bool:
+    """Whether the model's words for an element fit what the snapshot shows of it. Words that tell nothing apart, such
+    as "To" for a mail's recipient field, fit only the element whose name is just those words."""
+    wanted = words(element)
+    if wanted:
+        shown = shown.lower()
+        return any(_shows(shown, word) for word in wanted)
+    plain = [w for w in re.findall(r"\w+", element.lower()) if w not in KIND_WORDS and not REF.fullmatch(w)]
+    return bool(plain) and plain == re.findall(r"\w+", name.lower())
 
 
 def _norm(text: str) -> str:

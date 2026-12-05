@@ -22,9 +22,10 @@ function unavailableReason(def: ToolDefinition, capabilities: string[] | null): 
  * edit_file, read_run_log with run_code, and edit_files with edit_file when
  * the agent also runs code or git: it is for changing code. Every agent with
  * tools gets read_result, the way back to a result that was cleared from its
- * view, and one that works in the sandbox gets update_notes.
+ * view, and one that works in the sandbox gets update_notes. One that browses
+ * and may use some of the user's secrets (`secrets`) gets load_secret.
  */
-export function toolsFor(agent: { tools: unknown } | null, capabilities: string[] | null): ToolDefinition[] {
+export function toolsFor(agent: { tools: unknown } | null, capabilities: string[] | null, secrets = false): ToolDefinition[] {
   if (!agent) return [];
   const checked = validateAgentTools(agent.tools);
   if (!checked.ok || checked.value.length === 0) return [];
@@ -33,6 +34,8 @@ export function toolsFor(agent: { tools: unknown } | null, capabilities: string[
   const has = (name: ToolName) => names.includes(name);
   // The browser checkbox gives the browsing tools; the screenshot is one of them with a checkbox of its own
   if (has("browser")) names.push(...BROWSER_TOOL_NAMES);
+  // Secrets are filled into the fields of the open page
+  if (has("browser") && secrets) names.push("load_secret");
   // A point of a screenshot can be clicked when the screenshot can be seen
   if (has("browser_screenshot")) names.push("browser_click_point");
   if (has("read_file") || has("edit_file")) names.push("search_workspace");
@@ -79,9 +82,10 @@ const listOf = (items: string[], last: "and" | "or") =>
 
 /**
  * What the system prompt says about the tools, written for the tools offered.
- * Added on the server, like the system prompt itself.
+ * Added on the server, like the system prompt itself. `secrets` are the
+ * handles and descriptions of the secrets the agent may fill in (never their values).
  */
-export function toolGuidance(tools: ToolDefinition[], maxToolCalls: number): string {
+export function toolGuidance(tools: ToolDefinition[], maxToolCalls: number, secrets: { handle: string; description: string }[] = []): string {
   const has = (name: ToolDefinition["name"]) => tools.some((t) => t.name === name);
   // Nothing here changes from one request to the next: what does, such as today's date, is in the working memory
   const lines = [
@@ -114,6 +118,15 @@ export function toolGuidance(tools: ToolDefinition[], maxToolCalls: number): str
     lines.push(
       "- Take a screenshot with browser_screenshot when the layout, images or charts of the open page matter. " +
         "browser_click_point clicks a point of it, for what has no ref, such as a map."
+    );
+  }
+  if (has("load_secret") && secrets.length) {
+    lines.push(
+      "- The user stored secrets for you, such as logins. Fill one into a field of the open page with load_secret, by " +
+        "its handle; you never see its value. Wherever a secret shows, in snapshots, screenshots and results, it reads " +
+        "[secret:HANDLE]. Never ask the user for a secret's value, and never type a handle or [secret:HANDLE] with " +
+        "browser_type. Use each secret only as its description says, and only on the site it is for:\n" +
+        secrets.map((s) => `  - ${s.handle}: ${s.description.trim().replace(/\s+/g, " ") || "(no description)"}`).join("\n")
     );
   }
   if (hasFileTools(tools)) {

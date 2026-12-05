@@ -14,6 +14,7 @@
 
 import { createLineSplitter } from "@/lib/ndjson";
 import type { JobInfo } from "@/lib/types";
+import { NO_REDACTION, type Redactor } from "@/server/redact";
 import { emitUserEvent } from "./events";
 
 export type { JobInfo };
@@ -128,7 +129,9 @@ const infoOf = (job: Job): JobInfo => ({
  * is stopped. The output gets a last { end: true } line, after a { stopped:
  * true } line when stopJob stopped it. `onEnd` runs once it is over and no
  * longer counts as running, however it ended. The caller makes sure that no
- * other job of the conversation runs (see send.ts).
+ * other job of the conversation runs (see send.ts). Its lines go out without
+ * the user's secrets (`redactor`, see server/redact.ts): text and reasoning
+ * as they stream, holding back an end that could be the start of one.
  */
 export function startJob({
   kind,
@@ -138,6 +141,7 @@ export function startJob({
   requestId,
   run,
   onEnd,
+  redactor = NO_REDACTION,
 }: {
   kind: JobKind;
   conversationId: string;
@@ -146,6 +150,7 @@ export function startJob({
   requestId?: string | null;
   run: (signal: AbortSignal) => ReadableStream<Uint8Array>;
   onEnd?: () => Promise<void> | void;
+  redactor?: Redactor;
 }): JobInfo {
   const abort = new AbortController();
   const job: Job = {
@@ -167,12 +172,43 @@ export function startJob({
   jobs.set(conversationId, job);
   emitUserEvent(userId, { started: { conversationId, job: infoOf(job) } });
 
+  // Text and reasoning each stream through a redactor of their own
+  const streams = redactor.active ? { content: redactor.stream(), thinking: redactor.stream() } : null;
+  const sendText = (kind: "content" | "thinking", text: string) => {
+    if (text) addLine(job, { line: { message: { [kind]: text } }, delta: { kind, text } });
+  };
+  /** What the redactors held back of `kinds`, as the run of text or reasoning it ends. */
+  const flush = (...kinds: ("content" | "thinking")[]) => {
+    for (const kind of kinds) if (streams) sendText(kind, streams[kind].flush());
+  };
+  const add = (parsed: NonNullable<ReturnType<typeof lineOf>>) => {
+    if (!streams) return addLine(job, parsed);
+    const message = parsed.line.message as { content?: unknown; thinking?: unknown } | undefined;
+    if (message && Object.keys(parsed.line).length === 1) {
+      const content = typeof message.content === "string" ? message.content : "";
+      const thinking = typeof message.thinking === "string" ? message.thinking : "";
+      // Reasoning comes before the text: when one starts, the other's run is over
+      if (content && !thinking) flush("thinking");
+      if (thinking && !content) flush("content");
+      const shownThinking = streams.thinking.push(thinking);
+      const shownContent = streams.content.push(content);
+      if (shownThinking && shownContent) addLine(job, { line: { message: { content: shownContent, thinking: shownThinking } } });
+      else {
+        sendText("thinking", shownThinking);
+        sendText("content", shownContent);
+      }
+      return;
+    }
+    flush("thinking", "content");
+    addLine(job, { ...parsed, line: redactor.fields(parsed.line) });
+  };
+
   job.finished = (async () => {
     const decoder = new TextDecoder();
     const lines = createLineSplitter();
     const take = (raw: string) => {
       const parsed = lineOf(raw);
-      if (parsed) addLine(job, parsed);
+      if (parsed) add(parsed);
     };
     let cancelling: Promise<unknown> = Promise.resolve();
     try {
@@ -196,10 +232,11 @@ export function startJob({
     } catch (err) {
       if (!abort.signal.aborted) {
         console.error(`A ${kind} of conversation ${conversationId} failed: ${(err as Error)?.message || err}`);
-        addLine(job, { line: { error: "The reply stopped because of an error on the server." } });
+        add({ line: { error: "The reply stopped because of an error on the server." } });
       }
     }
     [...lines.push(decoder.decode()), ...lines.flush()].forEach(take);
+    flush("thinking", "content");
     if (job.stopped) addLine(job, { line: { stopped: true } });
     addLine(job, { line: { end: true } });
     job.done = true;

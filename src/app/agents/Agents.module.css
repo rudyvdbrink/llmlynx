@@ -337,6 +337,24 @@
   cursor: default;
 }
 
+/* Secrets: handles in the code font; without any, where to add them */
+.secretHandle {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.secretsEmpty {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.secretsEmpty a {
+  color: var(--accent);
+}
+.secretsEmpty a:hover {
+  color: var(--accent-hover);
+}
+
 .toolHint,
 .optionHint {
   margin: 0;
@@ -344,7 +362,7 @@
   color: #e0a458;
 }
 
-/* Generation options: a button across the column that opens them, and the help button beside it */
+/* Tools, secrets and generation options: each behind a button across the column that opens it (Collapsible.tsx) */
 .optionsSection {
   margin-top: 20px;
 }
@@ -468,10 +486,18 @@
   font-weight: 600;
   color: var(--text);
 }
+/* Help on the left, Reset to defaults on the right */
 .optionsFooter {
   margin-top: 16px;
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+/* What a dropdown holds, one part under the other */
+.collapsibleStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 @media (prefers-reduced-motion: reduce) {

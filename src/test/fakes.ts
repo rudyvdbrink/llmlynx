@@ -259,7 +259,7 @@ export async function callMcpTool(
     fakes.openUrl = String(args.url);
     return output(snapshot());
   }
-  if (["browser_snapshot", "browser_click", "browser_click_point", "browser_type", "browser_key", "browser_scroll", "browser_back"].includes(name)) {
+  if (["browser_snapshot", "browser_click", "browser_click_point", "browser_type", "browser_type_secret", "browser_key", "browser_scroll", "browser_back"].includes(name)) {
     if (!fakes.openUrl) return output("No page is open in the browser. Open one with browser_open first.", { isError: true });
     const download = name === "browser_click" ? fakes.clickDownload : null;
     if (download) {

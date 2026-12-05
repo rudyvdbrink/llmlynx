@@ -29,6 +29,7 @@ from urllib.parse import urljoin
 
 from nodriver import cdp
 
+import redact
 from frames import FrameInfo, Frames
 
 log = logging.getLogger("llmlynx-browser.snapshot")
@@ -402,7 +403,8 @@ def _inside(node: Any, nodes: dict[str, Any], signals: set[int], limit: int = 3)
 
 
 def _clean(text: str, limit: int = MAX_TEXT) -> str:
-    text = " ".join(text.split())
+    # The user's secrets go first, so that cutting the text short cannot leave part of one
+    text = " ".join(redact.text(text).split())
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
@@ -412,7 +414,7 @@ def _key(text: str) -> str:
 
 
 def _short_url(url: str, limit: int = MAX_URL) -> str:
-    return url if len(url) <= limit else url[: limit - 1] + "…"
+    return redact.cut(url, limit)
 
 
 REF_IN_LINE = re.compile(r" \[e\d+\]")

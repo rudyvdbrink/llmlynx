@@ -60,7 +60,7 @@ def renderer(points=None, owners=None, names=None, texts=None, covered=()):
             if found and isinstance(found[0], list) and found[0] and isinstance(found[0][0], list):
                 found = found.pop(0) if len(found) > 1 else found[0]
             if found == "covered":
-                return SimpleNamespace(value={"points": [], "blocker": 'div "Accept cookies"'}), None
+                return SimpleNamespace(value={"points": [], "blocker": ["div", "Accept cookies"]}), None
             return SimpleNamespace(value={"points": found, "blocker": None}), None
         if function == OWNER_JS:
             left, top = owners[backend]

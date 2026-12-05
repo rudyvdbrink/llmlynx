@@ -33,7 +33,8 @@ jobs:
         with:
           ref: main
 
-      # Debian's Chromium, as apt on this server would install it (its architecture decides)
+      # Debian's Chromium, as apt on this server would install it (its architecture decides), and the
+      # snapshot.debian.org timestamp the image installs it from (see tools/browser-nd/Dockerfile)
       - name: Look up the newest Chromium and nodriver
         id: versions
         run: |
@@ -41,9 +42,20 @@ jobs:
             | awk '/Candidate:/{print $2; exit}')
           nodriver=$(curl -fsSL https://pypi.org/pypi/nodriver/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')
           current_chromium=$(sed -n 's/^ARG CHROMIUM_VERSION=//p' tools/browser-nd/Dockerfile)
+          current_snapshot=$(sed -n 's/^ARG DEBIAN_SNAPSHOT=//p' tools/browser-nd/Dockerfile)
           current_nodriver=$(sed -n 's/^nodriver==//p' tools/browser-nd/requirements.txt)
           test -n "$chromium" && test -n "$nodriver" || { echo "could not look up the versions"; exit 1; }
+          snapshot=$current_snapshot
+          if [ "$chromium" != "$current_chromium" ]; then
+            if ! snapshot=$(python3 tools/browser-nd/scripts/debian_snapshot.py "$chromium"); then
+              # snapshot.debian.org takes Debian in a few times a day: the next run takes this release
+              echo "Chromium $chromium is not on snapshot.debian.org for amd64 and arm64 yet; keeping $current_chromium"
+              chromium=$current_chromium
+              snapshot=$current_snapshot
+            fi
+          fi
           echo "chromium=$chromium" >> "$GITHUB_OUTPUT"
+          echo "snapshot=$snapshot" >> "$GITHUB_OUTPUT"
           echo "nodriver=$nodriver" >> "$GITHUB_OUTPUT"
           if [ "$chromium" = "$current_chromium" ] && [ "$nodriver" = "$current_nodriver" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"; echo "Nothing new: Chromium $chromium, nodriver $nodriver"
@@ -55,6 +67,7 @@ jobs:
         if: steps.versions.outputs.changed == 'true'
         run: |
           sed -i "s/^ARG CHROMIUM_VERSION=.*/ARG CHROMIUM_VERSION=${{ steps.versions.outputs.chromium }}/" tools/browser-nd/Dockerfile
+          sed -i "s/^ARG DEBIAN_SNAPSHOT=.*/ARG DEBIAN_SNAPSHOT=${{ steps.versions.outputs.snapshot }}/" tools/browser-nd/Dockerfile
           sed -i "s/^nodriver==.*/nodriver==${{ steps.versions.outputs.nodriver }}/" tools/browser-nd/requirements.txt
           git diff --stat
 

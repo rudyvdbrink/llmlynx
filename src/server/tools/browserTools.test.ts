@@ -15,6 +15,8 @@ import { resetScanners } from "@/server/security/scan";
 import { getToolDefinition, type Args, type ToolResult } from "@/server/tools/definitions";
 import { toolAvailability, toolGuidance, toolsFor } from "@/server/tools/policy";
 import { runTool } from "@/server/tools/run";
+import { createRedactor } from "@/server/redact";
+import type { ChatSecrets } from "@/server/userSecrets";
 import { addMessage, newConversation, newUser } from "@/test/db";
 import { fakes, INJECTION, VIRUS } from "@/test/fakes";
 
@@ -23,14 +25,14 @@ vi.mock("@/server/security/clamd", () => import("@/test/fakes"));
 
 type Chat = { userId: string; conversationId: string; call: (name: string, args?: Args) => Promise<ToolResult> };
 
-async function newChat(): Promise<Chat> {
+async function newChat(secrets?: ChatSecrets): Promise<Chat> {
   const userId = await newUser();
   const conversationId = await newConversation(userId);
   await addMessage(conversationId, { role: "user", content: "Browse" });
   const security: SecuritySession = { userId, context: createSecurityContext(), audit: createAuditLog(userId, conversationId) };
   const reply = createAssistantReply({ conversationId, userId, modelKey: "agent:test", model: "ollama:test", setup: {} });
   const call = async (name: string, args: Args = {}) => {
-    const ctx = { userId, textBudget: 8000, conversationId, vision: false, security, signal: new AbortController().signal };
+    const ctx = { userId, textBudget: 8000, conversationId, vision: false, security, signal: new AbortController().signal, secrets };
     const result = await runTool(getToolDefinition(name)!, args, ctx);
     await reply.saveToolResult({ ...result, call: { id: randomUUID(), name, arguments: args }, content: result.text, label: "" });
     return result;
@@ -81,6 +83,39 @@ describe("the browser checkbox", () => {
   });
 });
 
+describe("a secret", () => {
+  const all = [
+    { handle: "EMAIL_ADDRESS", value: "john.doe@example.com" },
+    { handle: "EMAIL_PASSWORD", value: "S3cr3t-Pa55" },
+  ];
+  const secrets: ChatSecrets = {
+    redactor: createRedactor(all),
+    all,
+    allowed: [{ handle: "EMAIL_PASSWORD", description: "Login for shop.example", value: "S3cr3t-Pa55" }],
+  };
+
+  it("is filled in by its handle, and never comes back in a result", async () => {
+    const chat = await newChat(secrets);
+    fakes.pages.set("https://shop.example/login", 'textbox "Email" [e1] value="john.doe@example.com"\ntextbox "Password" [e2]\nWelcome S3cr3t-Pa55');
+    const opened = await chat.call("browser_open", { url: "https://shop.example/login" });
+    expect(opened.text).toContain('value="[secret:EMAIL_ADDRESS]"');
+    expect(opened.text).not.toMatch(/john\.doe|S3cr3t/);
+    // The browser gets every secret, to take out of what it says and to cover in screenshots
+    expect(fakes.browserArgs[0].secrets).toEqual(all);
+
+    const filled = await chat.call("load_secret", { handle: "EMAIL_PASSWORD", ref: "e2", element: "Password", submit: true });
+    expect(filled.error).toBe(false);
+    expect(fakes.browserArgs[1]).toMatchObject({ name: "browser_type_secret", handle: "EMAIL_PASSWORD", value: "S3cr3t-Pa55", ref: "e2", submit: true });
+    expect(filled.text).toContain("Welcome [secret:EMAIL_PASSWORD]");
+
+    // Only the secrets the agent may use
+    const refused = await chat.call("load_secret", { handle: "EMAIL_ADDRESS", ref: "e1", element: "Email" });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain("The secrets you can use are: EMAIL_PASSWORD");
+    expect(fakes.browserArgs).toHaveLength(2);
+  });
+});
+
 describe("a browsing call", () => {
   it("carries the user and chat ids and the text budget, and gets the snapshot back, scanned", async () => {
     const chat = await newChat();
@@ -89,7 +124,7 @@ describe("a browsing call", () => {
     expect(result.error).toBe(false);
     expect(result.text).toContain('link "Buy" [e1]');
     expect(fakes.browserArgs).toEqual([
-      { name: "browser_open", url: "https://shop.example/dogs", user: chat.userId, session: chat.conversationId, max_chars: 8000 },
+      { name: "browser_open", url: "https://shop.example/dogs", user: chat.userId, session: chat.conversationId, max_chars: 8000, secrets: [] },
     ]);
     expect(fakes.guardTexts).toHaveLength(1);
     const click = await chat.call("browser_click", { ref: "e1", element: "Buy" });

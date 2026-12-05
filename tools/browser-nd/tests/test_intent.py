@@ -19,6 +19,12 @@ def test_words_that_fit():
     assert fits("the message body", 'textbox "Subject"') is False
     assert fits("password field", 'textbox "Password" value="***"') is True
     assert fits("button", 'button "Move to archive"') is False
+    # Words that tell nothing apart fit only the element named just that, such as a mail's recipient field
+    assert fits("To", 'textbox "To" Composer: New message', name="To") is True
+    assert fits('textbox "To"', 'textbox "To"', name="To") is True
+    assert fits("To", 'textbox "Subject"', name="Subject") is False
+    assert fits("To", 'button "Move to archive"', name="Move to archive") is False
+    assert fits("the", 'button "Send"', name="Send") is False
 
 
 def entries():

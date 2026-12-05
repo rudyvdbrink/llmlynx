@@ -12,6 +12,7 @@ from typing import Any
 
 from nodriver import cdp
 
+import redact
 from blocked import blocked_reason
 from urlcheck import ToolError
 
@@ -69,7 +70,8 @@ async def attach(tab: Any, state: TabState) -> None:
             state.inflight.clear()
 
     def on_dialog(event: cdp.page.JavascriptDialogOpening, _tab: Any = None) -> None:
-        state.dialogs.append(f"{event.type_}: {event.message}"[:300])
+        # Cut short when it is told, once the user's secrets are out of it (see redact.py)
+        state.dialogs.append(f"{event.type_}: {event.message}"[:5000])
         # Leave-page prompts are accepted; alerts, confirms and prompts are dismissed
         asyncio.create_task(tab.send(cdp.page.handle_java_script_dialog(accept=event.type_ == "beforeunload")))
 
@@ -257,7 +259,7 @@ TEXT_JS = """((maxLinks) => {
   const found = [];
   for (const a of root.querySelectorAll("a[href]")) {
     const href = a.href;
-    const label = a.innerText.replace(/\\s+/g, " ").trim().slice(0, 80);
+    const label = a.innerText.replace(/\\s+/g, " ").trim().slice(0, 2000);
     if (!label || !/^https?:/.test(href) || seen.has(href)) continue;
     seen.add(href);
     found.push({ text: label, href });
@@ -268,15 +270,15 @@ TEXT_JS = """((maxLinks) => {
 
 
 async def page_text(tab: Any) -> str:
-    """The page's text as it shows, with its links after it."""
+    """The page's text as it shows, with its links after it, without the user's secrets (before it is paged)."""
     result = await evaluate(tab, TEXT_JS % MAX_LINKS, None)
     if not isinstance(result, dict):
         return ""
     text = str(result.get("text") or "")
     links = [link for link in result.get("links") or [] if isinstance(link, dict)]
     if links:
-        text += "\n\nLinks:\n" + "\n".join(f"- [{link.get('text')}]({link.get('href')})" for link in links)
-    return text
+        text += "\n\nLinks:\n" + "\n".join(f"- [{redact.cut(str(link.get('text')), 80)}]({link.get('href')})" for link in links)
+    return redact.text(text)
 
 
 def paged(full: str, start: int, max_chars: int) -> str:

@@ -11,6 +11,7 @@ export const AGENT_SELECT = {
   settings: true,
   tools: true,
   maxToolCalls: true,
+  secrets: true,
   createdAt: true,
   updatedAt: true,
 } as const;

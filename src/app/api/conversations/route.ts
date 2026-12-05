@@ -4,6 +4,7 @@ import { prisma } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/auth/session";
 import { emitUserEvent } from "@/server/chat/events";
 import { jsonError, optionalString, readJsonObject } from "@/server/http";
+import { userRedactor } from "@/server/userSecrets";
 
 const SUMMARY_SELECT = { id: true, title: true, model: true, pinnedAt: true, cost: true, createdAt: true, updatedAt: true } as const;
 const NEWEST_FIRST: Prisma.ConversationOrderByWithRelationInput[] = [{ updatedAt: "desc" }, { id: "desc" }];
@@ -55,8 +56,10 @@ export async function GET(req: NextRequest) {
       })
     : [];
 
+  // Titles come from the first message: without the user's secrets
+  const redactor = await userRedactor(user.id);
   return NextResponse.json({
-    conversations: [...pinned, ...recent, ...before.slice(0, older)],
+    conversations: redactor.fields([...pinned, ...recent, ...before.slice(0, older)]),
     hasOlder: before.length > older,
   });
 }

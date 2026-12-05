@@ -11,13 +11,16 @@ import { queuedUploadIds, queueOf } from "@/server/chat/queue";
 import { whileStopped } from "@/server/chat/send";
 import { forgetPackages } from "@/server/sandbox/code";
 import { endChatSession } from "@/server/tools/browserSessions";
+import { userRedactor } from "@/server/userSecrets";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 // GET /api/conversations/:id -> get conversation with messages
 // While a job runs for it (see server/chat/jobs.ts), `job` says which, and the
 // messages end with the step before it: the chat gets the rest of it over
-// /api/live. `queue` holds the messages that wait for it.
+// /api/live. `queue` holds the messages that wait for it. The user's secrets
+// are taken out of all text (see server/redact.ts), also what was said before
+// a secret was saved.
 export async function GET(_req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const user = await getCurrentUser();
@@ -57,14 +60,15 @@ export async function GET(_req: Request, ctx: Ctx) {
   const cards = new Map(shared.map((f) => [f.id, { id: f.id, name: f.name ?? "file", mimeType: f.mimeType, size: f.size ?? 0 }]));
 
   // A reply that used tools is shown as one message with its tool steps
+  const redactor = await userRedactor(user.id);
   return NextResponse.json({
-    conversation: {
+    conversation: redactor.fields({
       ...conversation,
       messages: toDisplayMessages(conversation.messages, cards),
       context: contextFill(conversation.messages),
       job,
       queue: await queueOf(id),
-    },
+    }),
   });
 }
 

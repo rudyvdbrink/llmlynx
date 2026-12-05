@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
+import Collapsible from "./Collapsible";
 import { optionFamily, type AgentSettings, type OptionFamily, type OptionValue } from "@/lib/agentSettings";
 import type { ProviderId } from "@/lib/providers";
 import { parseBaseModel } from "@/lib/selection";
@@ -17,20 +18,6 @@ import {
   type OptionGroup,
 } from "./optionFields";
 import styles from "./Agents.module.css";
-
-/** Tracks the height of what `ref` is on, so that a wrapper can animate to it. */
-function useContentHeight() {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [height, setHeight] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() => setHeight(element.offsetHeight));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, height] as const;
-}
 
 /**
  * The number box of an option. It shows the value, or the default while the
@@ -297,8 +284,8 @@ function OptionsHelp({
 }
 
 /**
- * The generation options, behind a button that opens them, with a separate help
- * button beside it. The options depend on the model. When it changes, the previous
+ * The generation options, behind a button that opens them, with the help button
+ * at their foot. The options depend on the model. When it changes, the previous
  * model's options stay in place, dimmed, until the new ones arrive and fade in, and
  * the panel eases to its new height. A spinner on the button shows this also while
  * the panel is closed.
@@ -322,10 +309,7 @@ export default function OptionsPanel({
   onReset: (family: OptionFamily) => void;
   disabled: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const [contentRef, contentHeight] = useContentHeight();
   const helpRef = useRef<HTMLDialogElement | null>(null);
-  const panelId = useId();
 
   // What is on screen: the previous model's options while the new ones load
   const shownBase = parseBaseModel(shown?.model);
@@ -340,89 +324,60 @@ export default function OptionsPanel({
   const noOptions = !loading && groups.length === 0;
 
   return (
-    <section className={styles.optionsSection}>
-      <div className={styles.optionsBar}>
-        <button
-          type="button"
-          className={styles.optionsToggle}
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => setOpen((o) => !o)}
-        >
-          <svg
-            className={`${styles.optionsChevron} ${open ? styles.optionsChevronOpen : ""}`}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <polyline points="9 6 15 12 9 18" />
-          </svg>
-          <span className={styles.optionsTitle}>Generation options</span>
-          {loading && <span className={styles.spinner} role="status" aria-label={`Loading options for ${model}`} />}
-        </button>
+    <Collapsible title="Generation options" busy={loading ? { label: `Loading options for ${model}` } : null}>
+      {/* Sits over the options without taking room */}
+      {loading && (
+        <div className={styles.optionsLoading}>
+          <span className={styles.optionsLoadingPill}>
+            <span className={styles.spinner} aria-hidden="true" />
+            Loading options for {model}…
+          </span>
+        </div>
+      )}
+      <div
+        className={`${styles.optionsBody} ${loading ? styles.optionsBodyLoading : ""}`}
+        inert={loading}
+        aria-busy={loading}
+      >
+        <div key={shown?.model ?? "none"} className={styles.optionsFadeIn}>
+          {basicsOnly && (
+            <p className={styles.optionsNote}>
+              It is not known which options {model} takes, because it is not in OpenRouter&apos;s public list of models
+              or that list could not be loaded. Only the basics are shown.
+            </p>
+          )}
+          {noOptions && <p className={styles.optionsNote}>{model} has no options that can be set.</p>}
+          {groups.map((group) => (
+            <div key={group.title ?? "options"} className={styles.optionGroup}>
+              {group.title && <h3 className={styles.optionGroupTitle}>{group.title}</h3>}
+              <div className={styles.grid}>
+                {group.fields.map((field) => (
+                  <OptionRow
+                    key={field.key}
+                    field={field}
+                    family={family}
+                    model={shownBase?.model ?? model}
+                    info={info}
+                    value={currentValue(field, settings, info)}
+                    onChange={(value) => onChange(family, field.key, value)}
+                    disabled={disabled}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className={styles.optionsFooter}>
         <button type="button" className={styles.secondaryBtn} onClick={() => helpRef.current?.showModal()}>
           Help
         </button>
-      </div>
-
-      <div id={panelId} className={styles.optionsCollapse} style={{ height: open ? contentHeight : 0 }} inert={!open}>
-        <div ref={contentRef} className={styles.optionsContent}>
-          {/* Sits over the options without taking room */}
-          {loading && (
-            <div className={styles.optionsLoading}>
-              <span className={styles.optionsLoadingPill}>
-                <span className={styles.spinner} aria-hidden="true" />
-                Loading options for {model}…
-              </span>
-            </div>
-          )}
-          <div
-            className={`${styles.optionsBody} ${loading ? styles.optionsBodyLoading : ""}`}
-            inert={loading}
-            aria-busy={loading}
-          >
-            <div key={shown?.model ?? "none"} className={styles.optionsFadeIn}>
-              {basicsOnly && (
-                <p className={styles.optionsNote}>
-                  It is not known which options {model} takes, because it is not in OpenRouter&apos;s public list of models
-                  or that list could not be loaded. Only the basics are shown.
-                </p>
-              )}
-              {noOptions && <p className={styles.optionsNote}>{model} has no options that can be set.</p>}
-              {groups.map((group) => (
-                <div key={group.title ?? "options"} className={styles.optionGroup}>
-                  {group.title && <h3 className={styles.optionGroupTitle}>{group.title}</h3>}
-                  <div className={styles.grid}>
-                    {group.fields.map((field) => (
-                      <OptionRow
-                        key={field.key}
-                        field={field}
-                        family={family}
-                        model={shownBase?.model ?? model}
-                        info={info}
-                        value={currentValue(field, settings, info)}
-                        onChange={(value) => onChange(family, field.key, value)}
-                        disabled={disabled}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className={styles.optionsFooter}>
-            <button type="button" className={styles.resetBtn} onClick={() => onReset(family)} disabled={disabled || loading}>
-              Reset to defaults
-            </button>
-          </div>
-        </div>
+        <button type="button" className={styles.resetBtn} onClick={() => onReset(family)} disabled={disabled || loading}>
+          Reset to defaults
+        </button>
       </div>
 
       <OptionsHelp dialogRef={helpRef} provider={shownProvider} model={shownBase?.model ?? model} groups={groups} />
-    </section>
+    </Collapsible>
   );
 }
