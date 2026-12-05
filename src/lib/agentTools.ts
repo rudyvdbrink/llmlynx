@@ -32,6 +32,7 @@ export const BROWSER_TOOL_NAMES = [
   "browser_scroll",
   "browser_read",
   "browser_back",
+  "browser_upload",
 ] as const;
 
 export type BrowserToolName = (typeof BROWSER_TOOL_NAMES)[number];

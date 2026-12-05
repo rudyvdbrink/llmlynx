@@ -114,6 +114,13 @@ export function toolGuidance(tools: ToolDefinition[], maxToolCalls: number, secr
         "cookies and logins."
     );
   }
+  if (has("browser_upload")) {
+    lines.push(
+      "- To attach files of this conversation to a page, such as to an email or a form, give browser_upload their names " +
+        "and the ref of the page's button or field for attaching files. When a result says the page asks for a file, " +
+        "give browser_upload the files without a ref. There is no file dialog to look for."
+    );
+  }
   if (has("browser_screenshot")) {
     lines.push(
       "- Take a screenshot with browser_screenshot when the layout, images or charts of the open page matter. " +

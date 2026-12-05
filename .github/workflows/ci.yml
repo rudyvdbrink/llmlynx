@@ -41,6 +41,13 @@ jobs:
       - name: Build images
         run: docker compose build
 
+      # browser_upload against the browser image's own Chromium (see tools/browser-nd/scripts/uploadcheck.py)
+      - name: Check file uploads in the browser image
+        run: |
+          docker run --rm --security-opt seccomp="$PWD/tools/browser-nd/seccomp_profile.json" \
+            --tmpfs /profiles:size=1g,uid=10001,gid=10001 --shm-size 1g \
+            -v "$PWD/tools/browser-nd/scripts:/scripts:ro" --entrypoint python llmlynx-browser /scripts/uploadcheck.py
+
   test:
     runs-on: ubuntu-24.04-arm
     steps:

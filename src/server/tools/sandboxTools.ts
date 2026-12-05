@@ -96,7 +96,7 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
     server: "browser",
     needs: ["tools"],
     timeoutMs: FETCH_TIMEOUT_MS + 200_000, // with the scans of the file, as one from the internet (up to 3 minutes)
-    effects: { untrustedOutput: true, exec: false },
+    effects: { untrustedOutput: true, exec: false, sendsFiles: false },
     label(args, state) {
       const what = shortUrl(args.url);
       if (state === "running") return `Downloading ${what}`;
@@ -133,7 +133,7 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
     server: "code",
     needs: ["tools"],
     timeoutMs: RUN_TIMEOUT_MS + 60_000, // with the scans before and after
-    effects: { untrustedOutput: true, exec: true },
+    effects: { untrustedOutput: true, exec: true, sendsFiles: false },
     label(args, state) {
       const what = runWhat(args);
       if (state === "running") return `Running ${what}`;
@@ -161,7 +161,7 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
     needs: ["tools"],
     timeoutMs: 30_000,
     // What code printed: scanned like the run's own output (by readRunLog itself)
-    effects: { untrustedOutput: true, exec: false },
+    effects: { untrustedOutput: true, exec: false, sendsFiles: false },
     label(args, state) {
       if (typeof args.find === "string" && args.find.trim()) {
         const what = `a run's output for “${shorten(args.find, 40)}”`;
@@ -198,7 +198,7 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
     server: "code",
     needs: ["tools"],
     timeoutMs: INSTALL_TIMEOUT_MS + 30_000,
-    effects: { untrustedOutput: true, exec: true },
+    effects: { untrustedOutput: true, exec: true, sendsFiles: false },
     label(args, state) {
       const what = installWhat(args);
       const registry = registryOf(args.registry);
@@ -231,7 +231,7 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
     server: "code",
     needs: ["tools"],
     timeoutMs: GIT_TIMEOUT_MS + 200_000, // with the scan of what it brought
-    effects: { untrustedOutput: true, exec: false },
+    effects: { untrustedOutput: true, exec: false, sendsFiles: false },
     label: gitLabel,
     run: runGit,
   },
@@ -251,7 +251,7 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
     server: "files",
     needs: ["tools"],
     timeoutMs: 10_000,
-    effects: { untrustedOutput: false, exec: false },
+    effects: { untrustedOutput: false, exec: false, sendsFiles: false },
     label(args: Args, state: ToolState) {
       const name = fileName(args, "file");
       if (state === "running") return `Sharing ${name}`;
@@ -288,7 +288,7 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
     server: "files",
     needs: ["tools"],
     timeoutMs: 10_000,
-    effects: { untrustedOutput: false, exec: false },
+    effects: { untrustedOutput: false, exec: false, sendsFiles: false },
     label(args: Args, state: ToolState) {
       if (typeof args.changeset === "string" && args.changeset.trim() && !(typeof args.file === "string" && args.file.trim())) {
         const id = shorten(args.changeset, 24);

@@ -8,15 +8,18 @@
 // chat ids to every call; the server binds a session to them and refuses any
 // other pair. Files
 // a click downloads come back with the snapshot and are stored like
-// web_fetch's (see server/sandbox/webFetch.ts). See definitions.ts for what a
-// tool definition is.
+// web_fetch's (see server/sandbox/webFetch.ts). Files of the sandbox go the
+// other way with browser_upload: each is sent to the server as it is, then
+// given to the page. See definitions.ts for what a tool definition is.
 
 import { AGENT_TOOL_INFO } from "@/lib/agentTools";
+import { baseName } from "@/lib/files";
+import { conversationFiles, fileData, findFile, type ConversationFile } from "@/server/files/store";
 import { serverError, storeDownload } from "@/server/sandbox/webFetch";
 import { checkStart, checkUrl, shortUrl, shorten, urlParameter } from "./args";
 import { getToolServer } from "./config";
 import type { Args, ToolCallContext, ToolDefinition, ToolResult, ToolState } from "./definitions";
-import { callMcpTool, type ToolFile } from "./mcp";
+import { callMcpTool, putToolFile, type ToolFile } from "./mcp";
 
 // Images a model may get and the chat view may show; the browser server sends JPEG
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -28,7 +31,7 @@ const KEYS = ["Enter", "Escape", "Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "Ar
 const failure = (text: string): ToolResult => ({ text: `Error: ${text}`, images: [], files: [], error: true });
 
 // Browsing happens on the internet; nothing runs in the sandbox
-const BROWSING = { untrustedOutput: true, exec: false };
+const BROWSING = { untrustedOutput: true, exec: false, sendsFiles: false };
 
 const labels = (running: string, done: string, failed: string) => (_args: Args, state: ToolState) =>
   state === "running" ? running : state === "done" ? done : failed;
@@ -83,6 +86,51 @@ async function browse(name: string, args: Args, ctx: ToolCallContext): Promise<T
   // The server's own line about a download says what the sandbox now has
   const text = out.text.replace(/^Downloaded: .*$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
   return { text: notes.length ? `${text}\n\n${notes.join("\n\n")}` : text, images, files, error: false };
+}
+
+/** The file names a browser_upload call gives: a list, or one name; each once. */
+export function uploadNames(args: Args): string[] {
+  const list = Array.isArray(args.files) ? args.files : typeof args.files === "string" ? [args.files] : [];
+  return [...new Set(list.filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter(Boolean))];
+}
+
+/**
+ * browser_upload: sends the sandbox files the call names to the browser
+ * server, as they are and without a size limit, then has it give them to the
+ * page. Only files of the chat's own sandbox can go; the model names them.
+ */
+async function upload(args: Args, ctx: ToolCallContext): Promise<ToolResult> {
+  const wanted = uploadNames(args);
+  if (!wanted.length) return failure("files is required: the names of the files of this conversation to attach.");
+  const files = await conversationFiles(ctx.conversationId);
+  const chosen: ConversationFile[] = [];
+  const missing: string[] = [];
+  for (const name of wanted) {
+    const file = findFile(files, name);
+    if (!file) missing.push(name);
+    else if (!chosen.some((c) => c.id === file.id)) chosen.push(file);
+  }
+  if (missing.length) {
+    const known = files.map((f) => f.name).join(", ");
+    return failure(`there is no file ${missing.map((m) => `“${m}”`).join(", ")} in this conversation. Its files are: ${known || "none"}.`);
+  }
+  const ref = typeof args.ref === "string" ? args.ref.trim() : "";
+  const element = typeof args.element === "string" ? args.element.trim() : "";
+  const sent: { id: string; path: string }[] = [];
+  try {
+    for (const file of chosen) {
+      const query = { user: ctx.userId, session: ctx.conversationId, name: baseName(file.name) };
+      const answer = await putToolFile(getToolServer("browser"), "files", query, await fileData(file.id), { signal: ctx.signal });
+      if (typeof answer.id !== "string") throw new Error("the browser gave no id for the file");
+      sent.push({ id: answer.id, path: file.name });
+    }
+  } catch (err) {
+    if (ctx.signal.aborted) throw err;
+    const message = (err as Error)?.message || String(err);
+    console.error(`browser_upload could not send a file: ${message}`);
+    return failure(/^No page is open/.test(message) ? message : "the browser did not take the file. It may be down; try again later.");
+  }
+  return browse("browser_upload", { files: sent, ...(ref ? { ref } : {}), ...(element ? { element } : {}) }, ctx);
 }
 
 const SNAPSHOT =
@@ -367,5 +415,39 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
     effects: BROWSING,
     label: labels("Going back in the browser", "Went back in the browser", "Could not go back in the browser"),
     run: (_args, ctx) => browse("browser_back", {}, ctx),
+  },
+  {
+    name: "browser_upload",
+    icon: AGENT_TOOL_INFO.browser.icon,
+    description:
+      "Attach files of this conversation to the open page, such as to an email or a form, as if they were picked on a " +
+      "computer. Give their names, and the ref of the page's button or field for attaching files, with its words as " +
+      "element: a button is clicked and the file choice it opens gets the files; an area for dropping files gets them " +
+      "dropped on it. Without a ref, they go to the file choice the page asks for, as a result said. Waits while the " +
+      "page uploads them. Returns a new snapshot.",
+    parameters: {
+      type: "object",
+      properties: {
+        files: { type: "array", items: { type: "string" }, description: "The names of the files, as this conversation lists them" },
+        ref: {
+          type: "string",
+          description: "The ref of the button, field or drop area for files. Leave it out when the page asks for a file already",
+        },
+        element: elementParameter("The button, field or area"),
+      },
+      required: ["files"],
+    },
+    server: "browser",
+    needs: ["tools"],
+    timeoutMs: BROWSER_TIMEOUT_MS,
+    // The files leave the sandbox for a website
+    effects: { ...BROWSING, sendsFiles: true },
+    label(args, state) {
+      const names = uploadNames(args).map(baseName).join(", ");
+      const what = names ? shorten(names, 60) : "files";
+      if (state === "running") return `Attaching ${what} in the browser`;
+      return state === "done" ? `Attached ${what} in the browser` : `Could not attach ${what} in the browser`;
+    },
+    run: upload,
   },
 ];

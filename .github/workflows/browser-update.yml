@@ -75,6 +75,15 @@ jobs:
         if: steps.versions.outputs.changed == 'true'
         run: docker build -t "$CANDIDATE" tools/browser-nd
 
+      # The new Chromium must still take files the way browser_upload gives them: every kind of file
+      # choice, in iframes of any depth, and drops (see tools/browser-nd/scripts/uploadcheck.py)
+      - name: Check file uploads on the candidate
+        if: steps.versions.outputs.changed == 'true'
+        run: |
+          docker run --rm --security-opt seccomp="$PWD/tools/browser-nd/seccomp_profile.json" \
+            --tmpfs /profiles:size=1g,uid=10001,gid=10001 --shm-size 1g \
+            -v "$PWD/tools/browser-nd/scripts:/scripts:ro" --entrypoint python "$CANDIDATE" /scripts/uploadcheck.py
+
       - name: Start the candidate beside the running stack
         if: steps.versions.outputs.changed == 'true'
         run: |

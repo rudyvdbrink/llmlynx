@@ -82,6 +82,7 @@ export const fakes = {
   openUrl: "" as string, // the page browser_open opened last
   browserArgs: [] as Record<string, unknown>[], // the arguments of every call to the browser server
   clickDownload: null as null | { name: string; type: string; data: string | Buffer }, // what the next browser_click downloads
+  sentFiles: [] as { query: Record<string, string>; data: string }[], // the files sent to the browser server for a page
   reset() {
     Object.assign(fakes, {
       guard: "up",
@@ -96,6 +97,7 @@ export const fakes = {
       openUrl: "",
       browserArgs: [],
       clickDownload: null,
+      sentFiles: [],
       searchResults: "No results.",
       convertGate: null,
       clamdGate: null,
@@ -122,6 +124,21 @@ const untilAborted = (signal?: AbortSignal) =>
 
 // A 1x1 JPEG is not needed: the fake screenshot only has to be bytes
 export const SCREENSHOT = Buffer.from("fake screenshot").toString("base64");
+
+/**
+ * In place of putToolFile (server/tools/mcp.ts): the browser server keeps a
+ * file for the chat's open page, as browser_upload sends them.
+ */
+export async function putToolFile(
+  _server: ToolServer,
+  _path: string,
+  query: Record<string, string>,
+  data: Uint8Array
+): Promise<Record<string, unknown>> {
+  if (!fakes.openUrl) throw new Error("No page is open in the browser. Open one with browser_open first.");
+  fakes.sentFiles.push({ query, data: Buffer.from(data).toString() });
+  return { id: `id-${fakes.sentFiles.length}/${query.name}`, name: query.name, size: data.length };
+}
 
 /** In place of callMcpTool (server/tools/mcp.ts). */
 export async function callMcpTool(
@@ -259,7 +276,7 @@ export async function callMcpTool(
     fakes.openUrl = String(args.url);
     return output(snapshot());
   }
-  if (["browser_snapshot", "browser_click", "browser_click_point", "browser_type", "browser_type_secret", "browser_key", "browser_scroll", "browser_back"].includes(name)) {
+  if (["browser_snapshot", "browser_click", "browser_click_point", "browser_type", "browser_type_secret", "browser_key", "browser_scroll", "browser_back", "browser_upload"].includes(name)) {
     if (!fakes.openUrl) return output("No page is open in the browser. Open one with browser_open first.", { isError: true });
     const download = name === "browser_click" ? fakes.clickDownload : null;
     if (download) {

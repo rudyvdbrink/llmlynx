@@ -17,7 +17,7 @@ import { toolAvailability, toolGuidance, toolsFor } from "@/server/tools/policy"
 import { runTool } from "@/server/tools/run";
 import { createRedactor } from "@/server/redact";
 import type { ChatSecrets } from "@/server/userSecrets";
-import { addMessage, newConversation, newUser } from "@/test/db";
+import { addFile, addMessage, newConversation, newUser } from "@/test/db";
 import { fakes, INJECTION, VIRUS } from "@/test/fakes";
 
 vi.mock("@/server/tools/mcp", () => import("@/test/fakes"));
@@ -220,5 +220,69 @@ describe("a file a click downloads", () => {
     expect(result.error).toBe(false);
     expect(result.text).toContain("was not kept: the URL gave a web page");
     expect(result.files).toEqual([]);
+  });
+});
+
+describe("attaching files to a page", () => {
+  async function withFiles() {
+    const chat = await newChat();
+    const message = await addMessage(chat.conversationId, { role: "user", content: "Mail these" });
+    await addFile(message, "report.docx", "the report");
+    await addFile(message, "out/script.py", "print(1)");
+    fakes.pages.set("https://mail.example/", 'button "Attach files" [e4]');
+    return chat;
+  }
+
+  it("sends the sandbox files it names to the browser, then gives the page their ids", async () => {
+    const chat = await withFiles();
+    await chat.call("browser_open", { url: "https://mail.example/" });
+    const result = await chat.call("browser_upload", { files: ["report.docx", "script.py"], ref: "e4", element: "Attach files" });
+    expect(result.error).toBe(false);
+    expect(fakes.sentFiles).toEqual([
+      { query: { user: chat.userId, session: chat.conversationId, name: "report.docx" }, data: "the report" },
+      { query: { user: chat.userId, session: chat.conversationId, name: "script.py" }, data: "print(1)" },
+    ]);
+    expect(fakes.browserArgs.at(-1)).toMatchObject({
+      name: "browser_upload",
+      files: [
+        { id: "id-1/report.docx", path: "report.docx" },
+        { id: "id-2/script.py", path: "out/script.py" },
+      ],
+      ref: "e4",
+      element: "Attach files",
+      session: chat.conversationId,
+    });
+    expect(getToolDefinition("browser_upload")!.effects.sendsFiles).toBe(true);
+  });
+
+  it("gives the file choice the page asks for without a ref, and takes one name as a list", async () => {
+    const chat = await withFiles();
+    await chat.call("browser_open", { url: "https://mail.example/" });
+    await chat.call("browser_upload", { files: "report.docx" });
+    expect(fakes.browserArgs.at(-1)).toEqual(expect.objectContaining({ files: [{ id: "id-1/report.docx", path: "report.docx" }] }));
+    expect(fakes.browserArgs.at(-1)).not.toHaveProperty("ref");
+  });
+
+  it("refuses files that are not in the sandbox, and says which are", async () => {
+    const chat = await withFiles();
+    await chat.call("browser_open", { url: "https://mail.example/" });
+    const result = await chat.call("browser_upload", { files: ["report.docx", "secret.txt"], ref: "e4", element: "Attach files" });
+    expect(result.error).toBe(true);
+    expect(result.text).toContain("there is no file “secret.txt” in this conversation. Its files are: report.docx, out/script.py");
+    expect(fakes.sentFiles).toEqual([]);
+    expect((await chat.call("browser_upload", { files: [] })).text).toContain("files is required");
+  });
+
+  it("needs a page open in the browser", async () => {
+    const chat = await withFiles();
+    const result = await chat.call("browser_upload", { files: ["report.docx"] });
+    expect(result.error).toBe(true);
+    expect(result.text).toContain("No page is open in the browser");
+  });
+
+  it("is a browsing tool the browser checkbox gives, with guidance", () => {
+    const tools = toolsFor({ tools: ["browser"] }, ["tools"]);
+    expect(tools.map((t) => t.name)).toContain("browser_upload");
+    expect(toolGuidance(tools, 7)).toContain("give browser_upload their names");
   });
 });

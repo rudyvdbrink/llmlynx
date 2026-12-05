@@ -15,14 +15,16 @@ from urllib.parse import quote
 from mcp_types import BlobResourceContents, EmbeddedResource, ImageContent, TextContent
 from nodriver import cdp
 
+import choosers
 import cover
 import download as downloads
 import intent
 import page
 import redact
 import snapshot as snapshots
+import uploads
 from blocked import refused
-from chrome import user_agent
+from chrome import user_agent, websocket_url
 from fetch import Download
 from fetch import download as fetch_direct
 from frames import GONE, Frames
@@ -43,6 +45,11 @@ NAV_GRACE_S = 0.4
 MAX_TYPED = 50
 # How long a page gets before a screenshot that could not be checked for secrets is tried again
 SCREENSHOT_RETRY_S = 0.5
+# After a click on a button for attaching files: how long its file choice may take to open
+CHOOSER_WAIT_S = 2.0
+# After files are given: how long the page gets to start sending them, and to finish
+UPLOAD_START_S = 1.0
+UPLOAD_WAIT_S = 120.0
 
 KEYS: dict[str, tuple[str, str, int, str | None]] = {
     # key -> (key, code, windowsVirtualKeyCode, text)
@@ -157,6 +164,23 @@ CENTER_JS = """function () {
   if (el) el.scrollIntoView({ block: "center", inline: "center" });
 }"""
 TEXT_JS = """function () { return ((this.innerText || this.textContent) || "").slice(0, 20000); }"""
+# A file field: what it takes; null for anything else
+FILE_FIELD_JS = """function () {
+  const el = this.nodeType === 1 ? this : this.parentElement;
+  if (!el || el.tagName !== "INPUT" || el.type !== "file") return null;
+  return { accept: el.accept || "", multiple: !!el.multiple, directory: !!el.webkitdirectory, disabled: !!el.disabled };
+}"""
+# Run on a node in an isolated world of its frame: watches the frame's dragover events, to tell whether the page
+# takes a drop there (it cancels dragover); READ_DROP_JS then stops watching and tells
+WATCH_DROP_JS = """function () {
+  const view = (this.ownerDocument || document).defaultView;
+  const box = { over: null };
+  const seen = (event) => { box.over = event; };
+  view.addEventListener("dragover", seen, true);
+  box.stop = () => view.removeEventListener("dragover", seen, true);
+  return box;
+}"""
+READ_DROP_JS = """function () { this.stop(); return this.over ? this.over.defaultPrevented : null; }"""
 # What a point of the viewport shows: the element the hit test gives it to, as its tag and text (see say)
 AT_POINT_JS = """(([x, y]) => {
   let hit = document.elementFromPoint(x, y);
@@ -215,6 +239,10 @@ class Tools:
             session.frames = Frames(tab)
             session.book = RefBook()
             await downloads.enable(session)
+            try:
+                session.choosers = await choosers.watch(await websocket_url(session.live.port), str(tab.target.target_id))
+            except Exception as err:  # noqa: BLE001
+                log.warning("session %s: the page's file choices cannot be watched: %s", session.id, err)
         return session
 
     async def _open_session(self, user: str, chat: str) -> Session:
@@ -245,6 +273,13 @@ class Tools:
         if state.dialogs:
             lines += [f"The page opened a dialog, which was dismissed ({redact.cut(d, 300)})" for d in state.dialogs]
             state.dialogs.clear()
+        watcher = session.choosers
+        if watcher is not None:
+            if watcher.take_refused():
+                lines.append("The page asked for a file in a way this browser cannot answer.")
+            asked = watcher.current()
+            if asked is not None and asked.opened >= since:
+                lines.append(f"The page asks for {redact.cut(asked.describe(), 300)}. Attach it from the sandbox with browser_upload.")
         lines += notes
         for file in files:
             lines.append(f"Downloaded: {file.name} ({size_text(len(file.data))})")
@@ -721,6 +756,142 @@ class Tools:
             result = await self._result(session, max_chars, since=since)
             self.manager.touch(session)
             return result
+
+    async def upload(self, files: list[dict[str, str]], ref: str | None, element: str | None, user: str, chat: str, max_chars: int) -> list[Any]:
+        """Gives the page files the app sent (see uploads.py): `files` are their ids, with their paths in the sandbox.
+        Without a ref, they go to the file choice the page asks for. A ref of a file field gets them; a ref of a button
+        is clicked, and the file choice it opens gets them; an area that is not a control gets them dropped on it, when
+        the page takes a drop there. Then the page gets the time to send them."""
+        session = await self._open_session(user, chat)
+        async with session.lock:
+            self.manager.touch(session)
+            watcher: choosers.Watcher | None = session.choosers
+            if watcher is None or session.live.upload_dir is None:
+                raise ToolError("This browser session cannot give files to pages. Nothing was attached.")
+            if not files:
+                raise ToolError("files is required: the files of the sandbox to attach.")
+            chosen = [(uploads.resolve(session.live.upload_dir, str(f.get("id") or "")), str(f.get("path") or "")) for f in files]
+            names = ", ".join(f"{path.name} ({size_text(path.stat().st_size)})" for path, _ in chosen)
+            since = time.monotonic()
+            before = session.page.navigations
+            extra: list[str] = []
+            if (ref or "").strip() or (element or "").strip():
+                ref, entry = await self._target(session, ref, element)
+                what = entry.describe() + (f" [{ref}]" if ref else "")
+                field_info = await self._js_on(session, entry.node, FILE_FIELD_JS)
+                if isinstance(field_info, dict):
+                    if field_info.get("disabled"):
+                        raise ToolError(f"{what} is switched off. Nothing was attached.")
+                    paths = self._upload_paths(session, chosen, bool(field_info.get("multiple")), bool(field_info.get("directory")))
+                    conn = session.frames.connection(entry.node.frame)
+                    try:
+                        await conn.send(cdp.dom.set_file_input_files(files=paths, backend_node_id=cdp.dom.BackendNodeId(entry.node.backend)))
+                    except Exception:  # noqa: BLE001
+                        raise ToolError(GONE) from None
+                    extra.append(f"Attached {names} to {what}.")
+                    extra += self._type_notes(str(field_info.get("accept") or ""), chosen)
+                elif entry.kind not in snapshots.INTERACTIVE and await self._drop(session, entry, [str(path) for path, _ in chosen]):
+                    extra.append(f"Dropped {names} on {what}.")
+                else:
+                    # A button for attaching files; or an area that takes no drop, which may open a file choice when clicked
+                    watcher.forget()
+                    await self._click_node(session, entry.node, control=entry.kind in snapshots.INTERACTIVE)
+                    asked = await watcher.wait(CHOOSER_WAIT_S)
+                    if asked is None:
+                        await self._after_action(session, before)
+                        extra.append(
+                            f"Clicked {what}, but it opened no file choice, so nothing was attached. If it opened a menu, give "
+                            "browser_upload the menu's item for files from this computer."
+                            if entry.kind in snapshots.INTERACTIVE
+                            else f"{what} takes no dropped files, and clicking it opened no file choice, so nothing was attached. "
+                            "Give browser_upload the page's button for attaching files."
+                        )
+                        result = await self._result(session, max_chars, since=since, extra=extra)
+                        self.manager.touch(session)
+                        return result
+                    await watcher.fill(asked, self._upload_paths(session, chosen, asked.multiple, asked.directory))
+                    extra.append(f"Clicked {what} and attached {names} to the file choice it opened.")
+                    extra += self._type_notes(asked.accept, chosen)
+            else:
+                asked = watcher.current()
+                if asked is None:
+                    raise ToolError(
+                        "The page is not asking for a file now. Nothing was attached. Give browser_upload the ref of the page's "
+                        "button for attaching files, or of the area to drop them on, with its words as element."
+                    )
+                await watcher.fill(asked, self._upload_paths(session, chosen, asked.multiple, asked.directory))
+                extra.append(f"Attached {names} to the file choice the page asked for.")
+                extra += self._type_notes(asked.accept, chosen)
+            extra += await self._wait_for_upload(session, since)
+            result = await self._result(session, max_chars, since=since, extra=extra)
+            self.manager.touch(session)
+            return result
+
+    @staticmethod
+    def _upload_paths(session: Session, chosen: list[tuple[Any, str]], multiple: bool, directory: bool) -> list[str]:
+        """The paths to give a file choice: the files, or for one that asks for a folder, a folder that holds them."""
+        if directory:
+            return [str(uploads.folder_of(session.live.upload_dir, chosen))]
+        if not multiple and len(chosen) > 1:
+            raise ToolError(
+                f"The page's file field takes one file, and {len(chosen)} were given. Nothing was attached. Give it one file, "
+                "and attach the others one at a time."
+            )
+        return [str(path) for path, _ in chosen]
+
+    @staticmethod
+    def _type_notes(accept: str, chosen: list[tuple[Any, str]]) -> list[str]:
+        """A note when the page asked for types of files that some of the files are not of: the page may refuse them."""
+        odd = [path.name for path, _ in chosen if not uploads.accepts(accept, path.name)]
+        return [f"The page asks for files of the types {redact.cut(accept, 200)}: it may refuse {', '.join(odd)}."] if odd else []
+
+    async def _drop(self, session: Session, entry: Entry, paths: list[str]) -> bool:
+        """Drops the files at `paths` on the element, as a person drags them there from their desktop, when the page
+        takes a drop there (it cancels dragover); a drop it does not take would open the file in the tab. False, with
+        the drag cancelled, when it does not."""
+        node = entry.node
+        aim = await self._aim(session, node, control=False)
+        if aim is None:
+            return False
+        x, y, _ = aim
+        conn = session.frames.connection(node.frame)
+        frame = node.frame or session.page.main_frame
+        try:
+            context = await conn.send(cdp.page.create_isolated_world(frame_id=cdp.page.FrameId(frame), world_name="llmlynx-drop"))
+            remote = await conn.send(cdp.dom.resolve_node(backend_node_id=cdp.dom.BackendNodeId(node.backend), execution_context_id=context))
+            box, errors = await conn.send(cdp.runtime.call_function_on(function_declaration=WATCH_DROP_JS, object_id=remote.object_id))
+        except Exception:  # noqa: BLE001
+            raise ToolError(GONE) from None
+        if errors is not None or box is None or box.object_id is None:
+            raise ToolError("The page could not be prepared for the drop. Nothing was done.")
+        data = cdp.input_.DragData(items=[], drag_operations_mask=1, files=paths)
+        tab = session.tab
+        await self._move(session, x, y)
+        await tab.send(cdp.input_.dispatch_drag_event("dragEnter", x=x, y=y, data=data))
+        await tab.send(cdp.input_.dispatch_drag_event("dragOver", x=x, y=y, data=data))
+        await asyncio.sleep(0.1)
+        try:
+            taken, _ = await conn.send(cdp.runtime.call_function_on(function_declaration=READ_DROP_JS, object_id=box.object_id, return_by_value=True))
+            takes = taken is not None and taken.value is True
+        except Exception:  # noqa: BLE001
+            takes = False
+        if not takes:
+            await tab.send(cdp.input_.dispatch_drag_event("dragCancel", x=x, y=y, data=data))
+            return False
+        await tab.send(cdp.input_.dispatch_drag_event("drop", x=x, y=y, data=data))
+        return True
+
+    async def _wait_for_upload(self, session: Session, since: float) -> list[str]:
+        """Waits while the page sends what it was given: the uploads it starts within a moment. A note when it still is."""
+        state = session.page
+        await asyncio.sleep(UPLOAD_START_S)
+        deadline = time.monotonic() + UPLOAD_WAIT_S
+        while any(started >= since for started in state.sending.values()):
+            if time.monotonic() >= deadline:
+                return ["The page is still uploading. Check with browser_snapshot that it is done before sending anything."]
+            await asyncio.sleep(0.25)
+        await page.settle(state, CLICK_SETTLE_S)
+        return []
 
     async def fetch(self, url: str, user: str, chat: str) -> list[Any]:
         """web_fetch: direct, or through the chat's session when the site needs it (see the plan's route table)."""

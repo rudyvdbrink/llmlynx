@@ -45,7 +45,7 @@ const MAX_CHANGED_FILES = 10;
 const MAX_EDITS = 50;
 
 // Like the file tools: nothing from the internet, and the text of untrusted files is checked before the model gets it
-const LOCAL = { untrustedOutput: false, exec: false };
+const LOCAL = { untrustedOutput: false, exec: false, sendsFiles: false };
 
 const failure = (text: string): ToolResult => ({ text: `Error: ${text}`, images: [], files: [], error: true });
 const success = (text: string): ToolResult => ({ text, images: [], files: [], error: false });

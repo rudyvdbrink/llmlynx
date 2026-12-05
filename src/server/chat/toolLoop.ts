@@ -13,6 +13,7 @@ import { conversationFiles } from "@/server/files/store";
 import { notRun, runCode } from "@/server/sandbox/records";
 import { awaitApproval, awaitDecision, stillTainted } from "@/server/security/engine";
 import { hostOf } from "@/server/security/urls";
+import { uploadNames } from "@/server/tools/browserTools";
 import type { ToolCallContext, ToolDefinition } from "@/server/tools/definitions";
 import { hasFileTools } from "@/server/tools/policy";
 import { runTool, type ToolResult } from "@/server/tools/run";
@@ -218,16 +219,19 @@ export async function runToolLoop<Turn extends ModelTurn>({
     const icon = def?.icon ?? "spanner";
     sendTool({ id: call.id, name: call.name, icon, label: def?.label(call.arguments, "running") ?? call.name, state: "running" });
 
-    // In a tainted chat, text that tried to instruct the model may try to get code run: the user decides first
+    // In a tainted chat, text that tried to instruct the model may try to get code run, or the sandbox's files sent
+    // to a website: the user decides first
     let approval: { decision: ApprovalDecision } | undefined;
     const session = toolContext?.security;
-    if (def?.effects.exec && !refused && session && (await stillTainted(session, toolContext!.conversationId))) {
+    const sends = !!def?.effects.sendsFiles;
+    if ((def?.effects.exec || sends) && !refused && session && (await stillTainted(session, toolContext!.conversationId))) {
+      const detail = sends ? uploadNames(call.arguments).join("\n") : runCode(call.name, call.arguments);
       const decision = await awaitApproval({
         session,
         tool: call.name,
         signal,
         announce: (id) => {
-          sendTool({ id: call.id, approval: { detail: runCode(call.name, call.arguments).slice(0, MAX_DETAIL) } });
+          sendTool({ id: call.id, approval: { detail: detail.slice(0, MAX_DETAIL) } });
           sendPause({ id, tool: call.id, source: "", kind: "approval" });
         },
       });
@@ -250,14 +254,22 @@ export async function runToolLoop<Turn extends ModelTurn>({
     let result: ToolResult = refused
       ? refused.result
       : approval?.decision === "skip"
-        ? {
-            text: "Error: not run: the user chose not to run it. Go on without it.",
-            images: [],
-            files: [],
-            error: true,
-            note: "not run",
-            run: notRun(call.name, call.arguments, "skipped"),
-          }
+        ? sends
+          ? {
+              text: "Error: not sent: the user chose not to send the files. Go on without them.",
+              images: [],
+              files: [],
+              error: true,
+              note: "not sent",
+            }
+          : {
+              text: "Error: not run: the user chose not to run it. Go on without it.",
+              images: [],
+              files: [],
+              error: true,
+              note: "not run",
+              run: notRun(call.name, call.arguments, "skipped"),
+            }
         : def
           ? // The results of one round share the room that is kept for them
             await runTool(def, call.arguments, { ...toolContext!, textBudget: context?.resultChars() ?? toolContext!.textBudget, signal })

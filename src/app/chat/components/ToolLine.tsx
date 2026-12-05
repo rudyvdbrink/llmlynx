@@ -20,6 +20,13 @@ export function ToolStepIcon({ icon, className }: { icon: ToolIcon; className?: 
   return icon === "file" ? <FileIcon className={className} /> : <SpannerIcon className={className} />;
 }
 
+/** What the user is asked before a call in a chat with flagged text: running code, unless the tool does something else. */
+const ASKS: Record<string, { question: string; detail: string; yes: string; no: string }> = {
+  install_packages: { question: "Install these packages?", detail: "Packages", yes: "Install", no: "Don't install" },
+  browser_upload: { question: "Send these files to the website?", detail: "Files", yes: "Send", no: "Don't send" },
+};
+const RUN_CODE = { question: "Run this code?", detail: "Code", yes: "Run", no: "Don't run" };
+
 /** What the security checks did with a result, in words. `source` is a page's host, or a file name. */
 function securityNote({ flag, source = "this source", decision }: StepSecurity): string {
   if (flag === "virus") return `Content from ${source} was flagged as malware and discarded.`;
@@ -101,7 +108,8 @@ function FalsePositive({ rowId, marked }: { rowId: string; marked: boolean }) {
  * flagged opens below a chevron. While the reply is paused over it
  * (`pauseId`), it is a dialog, and the choice goes to the server, which goes
  * on with the reply or ends it: about flagged content, "Remove and continue"
- * or "Stop"; about running code in a chat with such content, run it or not.
+ * or "Stop"; about running code or sending files to a website in a chat with
+ * such content, do it or not.
  */
 export default function ToolLine({ step }: { step: ToolStep }) {
   const { security, approval } = step;
@@ -121,7 +129,7 @@ export default function ToolLine({ step }: { step: ToolStep }) {
     if (!res?.ok) setChosen(null);
   }
 
-  const installs = step.name === "install_packages";
+  const ask = ASKS[step.name] ?? RUN_CODE;
 
   return (
     <div id={`tool-${step.id}`} className={`${styles.toolStep} ${step.state === "error" ? styles.toolStepFailed : ""}`}>
@@ -145,16 +153,14 @@ export default function ToolLine({ step }: { step: ToolStep }) {
         <div
           className={`${styles.toolNotice} ${styles.toolNoticeAsking}`}
           role="alertdialog"
-          aria-label={installs ? "Install these packages?" : "Run this code?"}
+          aria-label={ask.question}
         >
           <WarningIcon className={styles.warnIcon} />
-          <span>
-            Text in this chat tried to instruct the model. {installs ? "Install these packages?" : "Run this code?"}
-          </span>
-          {approval.detail && <Expandable label={installs ? "Packages" : "Code"} text={approval.detail} />}
+          <span>Text in this chat tried to instruct the model. {ask.question}</span>
+          {approval.detail && <Expandable label={ask.detail} text={approval.detail} />}
           <span className={styles.choices}>
             <button type="button" className={styles.choiceButton} onClick={() => choose("run")} disabled={chosen !== null}>
-              {installs ? "Install" : "Run"}
+              {ask.yes}
             </button>
             <button
               type="button"
@@ -162,7 +168,7 @@ export default function ToolLine({ step }: { step: ToolStep }) {
               onClick={() => choose("skip")}
               disabled={chosen !== null}
             >
-              {installs ? "Don't install" : "Don't run"}
+              {ask.no}
             </button>
           </span>
         </div>

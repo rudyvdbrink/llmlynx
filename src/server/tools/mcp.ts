@@ -51,6 +51,33 @@ function toFile(item: ContentItem): ToolFile | null {
 }
 
 /**
+ * Sends a file to `path` on `server` (beside its /mcp), as the body of a PUT
+ * with `query`, without a size limit, and returns its JSON answer. For a file
+ * a tool then works with by the id the server answers, such as one the
+ * browser gives a page (browser_upload). Throws with the server's error.
+ */
+export async function putToolFile(
+  server: ToolServer,
+  path: string,
+  query: Record<string, string>,
+  data: Uint8Array,
+  { signal }: { signal: AbortSignal }
+): Promise<Record<string, unknown>> {
+  const url = new URL(path, server.url);
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+  const res = await fetch(url, {
+    method: "PUT",
+    headers: { "Content-Type": "application/octet-stream", ...(server.token ? { Authorization: `Bearer ${server.token}` } : {}) },
+    // A file's bytes from the database: never a shared buffer
+    body: data as Uint8Array<ArrayBuffer>,
+    signal,
+  });
+  const answer = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) throw new Error(typeof answer.error === "string" ? answer.error : `status ${res.status}`);
+  return answer;
+}
+
+/**
  * Calls the tool `name` on `server`. Each call has a connection of its own:
  * the servers are stateless and on the same machine, so this costs little.
  * Throws when the server cannot be reached or does not answer within `timeoutMs`.
