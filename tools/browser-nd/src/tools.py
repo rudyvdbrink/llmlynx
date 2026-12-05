@@ -325,7 +325,7 @@ class Tools:
             shown = f"{shown} {entry.context}"
             if not intent.words(shown):
                 return
-        if intent.fits(element, shown):
+        if intent.fits(element, shown, entry.name):
             return
         raise ToolError(
             f'{ref} is {entry.describe()}, which does not match "{element}". Nothing was done. Find what you mean in the '
