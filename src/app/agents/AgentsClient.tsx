@@ -41,6 +41,7 @@ import { DEFAULT_SELECTION, parseBaseModel, toSelection } from "@/lib/selection"
 import type { AgentSummary, SecretSummary, SessionUser } from "@/lib/types";
 import chatStyles from "../chat/Chat.module.css";
 import styles from "./Agents.module.css";
+import Collapsible from "./Collapsible";
 import OptionsPanel from "./OptionsPanel";
 import { useBaseModelInfo } from "./useBaseModelInfo";
 import { ToolStepIcon } from "../chat/components/ToolLine";
@@ -483,100 +484,100 @@ export default function AgentsClient({
           />
         </section>
 
-        <section className={styles.section}>
-          <h2 className={styles.sectionTitle}>Tools</h2>
-          <div className={`${styles.toolList} ${infoLoading ? styles.toolListLoading : ""}`}>
-            <label className={styles.toolOption}>
-              <input
-                type="checkbox"
-                checked={allToolsOn}
-                onChange={() => setTools(allToolsOn ? [] : usableTools)}
-                disabled={saving || usableTools.length === 0}
-              />
-              <span className={styles.toolOptionText}>
-                <span className={styles.toolOptionLabel}>Select all</span>
-              </span>
-            </label>
-            <div className={styles.toolListSpacer} aria-hidden="true" />
-            {AGENT_TOOLS.map((name) => {
-              const toolInfo = AGENT_TOOL_INFO[name];
-              const required = TOOL_REQUIRES[name];
-              const unavailable =
-                toolAvailability?.find((t) => t.name === name && !t.available) ??
-                (required && !tools.includes(required) ? { reason: `Needs ${AGENT_TOOL_INFO[required].label}` } : undefined);
-              const checked = tools.includes(name);
-              return (
-                <label
-                  key={name}
-                  className={`${styles.toolOption} ${unavailable ? styles.toolOptionUnavailable : ""}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(e) => toggleTool(name, e.target.checked)}
-                    // A tool that cannot be used can still be turned off
-                    disabled={saving || (!!unavailable && !checked)}
-                  />
-                  <span className={styles.toolOptionText}>
-                    <span className={styles.toolOptionLabel}>
-                      <ToolStepIcon icon={toolInfo.icon} className={styles.toolOptionIcon} />
-                      {toolInfo.label}
-                    </span>
-                    {/* The reason shows in place of the help text, so that a model change does not move the page */}
-                    <span className={styles.toolOptionDetail}>
-                      <span className={styles.toolOptionHelp}>{toolInfo.help}</span>
-                      {unavailable?.reason && <span className={styles.toolOptionReason}>{unavailable.reason}</span>}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-          <div className={`${styles.grid} ${tools.length === 0 ? styles.toolLimitOff : ""}`}>
-            <div className={styles.optionRow}>
-              <label className={styles.optionLabel} htmlFor="max-tool-calls">
-                Max tool calls per reply
-              </label>
-              <div className={styles.optionControls}>
+        <Collapsible title="Tools">
+          <div className={styles.collapsibleStack}>
+            <div className={`${styles.toolList} ${infoLoading ? styles.toolListLoading : ""}`}>
+              <label className={styles.toolOption}>
                 <input
-                  id="max-tool-calls"
-                  type="range"
-                  min={0}
-                  max={MAX_TOOL_CALLS_LIMIT}
-                  step={1}
-                  value={maxToolCalls}
-                  onChange={(e) => setMaxToolCalls(Number(e.target.value))}
-                  disabled={saving || tools.length === 0}
+                  type="checkbox"
+                  checked={allToolsOn}
+                  onChange={() => setTools(allToolsOn ? [] : usableTools)}
+                  disabled={saving || usableTools.length === 0}
                 />
-                <div>
+                <span className={styles.toolOptionText}>
+                  <span className={styles.toolOptionLabel}>Select all</span>
+                </span>
+              </label>
+              <div className={styles.toolListSpacer} aria-hidden="true" />
+              {AGENT_TOOLS.map((name) => {
+                const toolInfo = AGENT_TOOL_INFO[name];
+                const required = TOOL_REQUIRES[name];
+                const unavailable =
+                  toolAvailability?.find((t) => t.name === name && !t.available) ??
+                  (required && !tools.includes(required) ? { reason: `Needs ${AGENT_TOOL_INFO[required].label}` } : undefined);
+                const checked = tools.includes(name);
+                return (
+                  <label
+                    key={name}
+                    className={`${styles.toolOption} ${unavailable ? styles.toolOptionUnavailable : ""}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => toggleTool(name, e.target.checked)}
+                      // A tool that cannot be used can still be turned off
+                      disabled={saving || (!!unavailable && !checked)}
+                    />
+                    <span className={styles.toolOptionText}>
+                      <span className={styles.toolOptionLabel}>
+                        <ToolStepIcon icon={toolInfo.icon} className={styles.toolOptionIcon} />
+                        {toolInfo.label}
+                      </span>
+                      {/* The reason shows in place of the help text, so that a model change does not move the page */}
+                      <span className={styles.toolOptionDetail}>
+                        <span className={styles.toolOptionHelp}>{toolInfo.help}</span>
+                        {unavailable?.reason && <span className={styles.toolOptionReason}>{unavailable.reason}</span>}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className={`${styles.grid} ${tools.length === 0 ? styles.toolLimitOff : ""}`}>
+              <div className={styles.optionRow}>
+                <label className={styles.optionLabel} htmlFor="max-tool-calls">
+                  Max tool calls per reply
+                </label>
+                <div className={styles.optionControls}>
                   <input
-                    type="number"
+                    id="max-tool-calls"
+                    type="range"
                     min={0}
                     max={MAX_TOOL_CALLS_LIMIT}
                     step={1}
                     value={maxToolCalls}
-                    aria-label="Max tool calls per reply"
-                    onChange={(e) => {
-                      // Typed values are kept within the slider's range; a cleared box keeps the last value
-                      const n = Math.round(Number(e.target.value));
-                      if (e.target.value !== "" && Number.isFinite(n)) {
-                        setMaxToolCalls(Math.min(MAX_TOOL_CALLS_LIMIT, Math.max(0, n)));
-                      }
-                    }}
+                    onChange={(e) => setMaxToolCalls(Number(e.target.value))}
                     disabled={saving || tools.length === 0}
                   />
+                  <div>
+                    <input
+                      type="number"
+                      min={0}
+                      max={MAX_TOOL_CALLS_LIMIT}
+                      step={1}
+                      value={maxToolCalls}
+                      aria-label="Max tool calls per reply"
+                      onChange={(e) => {
+                        // Typed values are kept within the slider's range; a cleared box keeps the last value
+                        const n = Math.round(Number(e.target.value));
+                        if (e.target.value !== "" && Number.isFinite(n)) {
+                          setMaxToolCalls(Math.min(MAX_TOOL_CALLS_LIMIT, Math.max(0, n)));
+                        }
+                      }}
+                      disabled={saving || tools.length === 0}
+                    />
+                  </div>
                 </div>
+                <span className={styles.toolOptionHelp}>
+                  After this many tool calls, the agent answers with what it has found. 0 means no limit.
+                </span>
               </div>
-              <span className={styles.toolOptionHelp}>
-                After this many tool calls, the agent answers with what it has found. 0 means no limit.
-              </span>
             </div>
+            {windowHint && <p className={styles.toolHint}>{windowHint}</p>}
           </div>
-          {windowHint && <p className={styles.toolHint}>{windowHint}</p>}
-        </section>
+        </Collapsible>
 
-        <section className={styles.section}>
-          <h2 className={styles.sectionTitle}>Secrets</h2>
+        <Collapsible title="Secrets">
           {secretList?.length === 0 && (
             <p className={styles.secretsEmpty}>
               No secrets yet. Add them on the <Link href="/account">account page</Link>, such as a login, and choose
@@ -617,7 +618,7 @@ export default function AgentsClient({
               })}
             </div>
           )}
-        </section>
+        </Collapsible>
 
         <OptionsPanel
           provider={provider}
