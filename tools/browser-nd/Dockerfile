@@ -8,14 +8,27 @@
 # alike; Google builds Chrome for amd64 only, so it is not used. Chromium is
 # pinned by CHROMIUM_VERSION; the weekly browser-update workflow bumps it
 # together with nodriver (requirements.txt) and rebuilds the template profile.
+#
+# Debian's security archive keeps only its newest Chromium, so a pinned
+# release goes away with the next security fix. apt therefore reads Debian as
+# it was at DEBIAN_SNAPSHOT, from snapshot.debian.org, which keeps every
+# release: the moment the pinned Chromium was out for amd64 and arm64 (see
+# scripts/debian_snapshot.py). The workflow bumps both together.
 FROM python:3.13-slim-bookworm AS base
 ARG CHROMIUM_VERSION=156.0.8078.114-1~deb12u1
+ARG DEBIAN_SNAPSHOT=20261128T112414Z
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     CHROME_PATH=/usr/bin/chromium
-RUN apt-get update \
+RUN rm -f /etc/apt/sources.list.d/debian.sources \
+    && printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/%s/%s %s main\n' \
+        debian "${DEBIAN_SNAPSHOT}" bookworm \
+        debian "${DEBIAN_SNAPSHOT}" bookworm-updates \
+        debian-security "${DEBIAN_SNAPSHOT}" bookworm-security \
+        > /etc/apt/sources.list \
+    && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates xvfb xauth \
         fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
         "chromium=${CHROMIUM_VERSION}" \
