@@ -35,9 +35,11 @@ const labels = (running: string, done: string, failed: string) => (_args: Args, 
 
 /**
  * Calls `name` on the browser server for the chat, with the ids the server
- * binds the chat's session to and the text budget, and stores the files it
- * returns in the sandbox: a file that is flagged for an injection takes the
- * place of the whole result, as web_fetch's would.
+ * binds the chat's session to, the text budget and the user's secrets, which
+ * it takes out of what it returns (before it cuts any text short) and covers
+ * in screenshots. Stores the files it returns in the sandbox: a file that is
+ * flagged for an injection takes the place of the whole result, as
+ * web_fetch's would.
  */
 async function browse(name: string, args: Args, ctx: ToolCallContext): Promise<ToolResult> {
   let out;
@@ -45,7 +47,7 @@ async function browse(name: string, args: Args, ctx: ToolCallContext): Promise<T
     out = await callMcpTool(
       getToolServer("browser"),
       name,
-      { ...args, user: ctx.userId, session: ctx.conversationId, max_chars: ctx.textBudget },
+      { ...args, user: ctx.userId, session: ctx.conversationId, max_chars: ctx.textBudget, secrets: ctx.secrets?.all ?? [] },
       { signal: ctx.signal, timeoutMs: BROWSER_TIMEOUT_MS }
     );
   } catch (err) {
@@ -197,6 +199,49 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
       if (typeof args.text !== "string") return Promise.resolve(failure("text is required."));
       const submit = args.submit === true || args.submit === "true";
       return browse("browser_type", { ref, element, text: args.text, submit }, ctx);
+    },
+  },
+  {
+    name: "load_secret",
+    icon: AGENT_TOOL_INFO.browser.icon,
+    description:
+      "Fill one of the user's secrets, such as a password, into a field of the open page, replacing what it holds. " +
+      "Give the secret's handle, the field's ref and, as element, the field's words from its snapshot line. You never " +
+      "see the value: wherever it shows, it reads [secret:HANDLE]. With submit true, Enter is pressed after. Returns " +
+      "a new snapshot.",
+    parameters: {
+      type: "object",
+      properties: {
+        handle: { type: "string", description: "The secret's handle, such as EMAIL_PASSWORD" },
+        ref: { type: "string", description: "The field's ref from the snapshot" },
+        element: elementParameter("The field"),
+        submit: { type: "boolean", description: "true to press Enter after filling it in. Default false" },
+      },
+      required: ["handle", "ref", "element"],
+    },
+    server: "browser",
+    needs: ["tools"],
+    timeoutMs: BROWSER_TIMEOUT_MS,
+    effects: BROWSING,
+    label(args, state) {
+      const handle = typeof args.handle === "string" && args.handle.trim() ? shorten(args.handle.trim(), 40) : "a secret";
+      if (state === "running") return `Filling in ${handle} in the browser`;
+      return state === "done" ? `Filled in ${handle} in the browser` : `Could not fill in ${handle} in the browser`;
+    },
+    run(args, ctx) {
+      const handle = typeof args.handle === "string" ? args.handle.trim().replace(/^\[secret:(.*)\]$/, "$1") : "";
+      const ref = typeof args.ref === "string" ? args.ref.trim() : "";
+      const element = typeof args.element === "string" ? args.element.trim() : "";
+      const allowed = ctx.secrets?.allowed ?? [];
+      const secret = allowed.find((s) => s.handle === handle);
+      if (!secret) {
+        const known = allowed.map((s) => s.handle).join(", ");
+        return Promise.resolve(failure(`there is no secret ${handle ? `“${handle}”` : "without a handle"}. The secrets you can use are: ${known || "none"}.`));
+      }
+      if (!ref) return Promise.resolve(failure("ref is required: the field's ref from the snapshot."));
+      if (!element) return Promise.resolve(failure("element is required: the field, in words from its line in the snapshot."));
+      const submit = args.submit === true || args.submit === "true";
+      return browse("browser_type_secret", { ref, element, handle: secret.handle, value: secret.value, submit }, ctx);
     },
   },
   {

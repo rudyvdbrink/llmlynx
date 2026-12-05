@@ -22,6 +22,7 @@ model User {
   requestSetups    RequestSetup[]
   uploads          Upload[]
   securityEvents   SecurityEvent[]
+  secrets          UserSecret[]
 }
 
 model Session {
@@ -324,6 +325,9 @@ model Agent {
   tools        Json?
   // Most tool calls per reply (0: no limit); after that the agent answers with what it has
   maxToolCalls Int      @default(7)
+  // Ids of the user's secrets (UserSecret) the agent may fill into web pages with load_secret.
+  // null or []: none, the default
+  secrets      Json?
 
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -345,4 +349,22 @@ model ProviderSetting {
   updatedAt       DateTime @updatedAt
 
   @@unique([userId, provider])
+}
+
+// A value the user stores for agents to use without seeing it, such as a login
+// (see server/userSecrets.ts). Encrypted like API keys (AES-256-GCM with
+// SECRETS_KEY, bound to the user and the secret's id). Agents fill it into web
+// pages by its handle (load_secret); wherever it would show to a model or in
+// the chat, it is replaced with [secret:HANDLE].
+model UserSecret {
+  id             String   @id // set before the value is encrypted: the encryption is bound to it
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  handle         String   // what agents call it by, such as EMAIL_PASSWORD
+  description    String   @default("") // what it is for, which agents allowed to use it are told
+  valueEncrypted String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, handle])
 }

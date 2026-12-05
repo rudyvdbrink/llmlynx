@@ -415,15 +415,17 @@ export async function runToolLoop<Turn extends ModelTurn>({
       return;
     }
 
+    // Without the user's secrets, should the model write one: as stored, as shown and as the tools get them
+    const redactor = toolContext?.secrets?.redactor;
     const calls: StoredToolCall[] = turn.calls.map((c, i) => ({
       id: c.id || `call_${round}_${i}`,
       name: c.name,
-      arguments: c.arguments,
+      arguments: redactor ? redactor.deep(c.arguments) : c.arguments,
     }));
     const step = await reply.saveToolCalls(calls);
     view.push({
       role: "assistant",
-      content: turn.content,
+      content: redactor ? redactor.text(turn.content) : turn.content,
       calls,
       ...(turn.extra !== undefined ? { extra: turn.extra } : {}),
       ...(step ? { rowId: step.id, position: step.position } : {}),

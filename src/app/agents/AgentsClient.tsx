@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { CheckIcon } from "@/components/icons";
@@ -30,13 +31,14 @@ import {
   contextWindowHint,
   MAX_TOOL_CALLS_LIMIT,
   TOOL_REQUIRES,
+  validateAgentSecrets,
   validateAgentTools,
   validateMaxToolCalls,
   type AgentToolName,
 } from "@/lib/agentTools";
 import { DEFAULT_MODELS, hasModel, isProviderReady, PROVIDER_LABELS, PROVIDERS, type ProviderId } from "@/lib/providers";
 import { DEFAULT_SELECTION, parseBaseModel, toSelection } from "@/lib/selection";
-import type { AgentSummary, SessionUser } from "@/lib/types";
+import type { AgentSummary, SecretSummary, SessionUser } from "@/lib/types";
 import chatStyles from "../chat/Chat.module.css";
 import styles from "./Agents.module.css";
 import OptionsPanel from "./OptionsPanel";
@@ -88,6 +90,9 @@ export default function AgentsClient({
   // Says so when the context window is small for the agent's tools
   const windowHint = provider === "ollama" ? contextWindowHint(tools, Number(opts.ollama.num_ctx ?? 0)) : null;
   const [maxToolCalls, setMaxToolCalls] = useState(DEFAULT_MAX_TOOL_CALLS);
+  // The user's secrets (null until they are in), and the ids of those the agent may use; none until checked
+  const [secretList, setSecretList] = useState<SecretSummary[] | null>(null);
+  const [secretIds, setSecretIds] = useState<string[]>([]);
   // Whether the Ollama context window is the base model's default (half of what it supports), which
   // follows the model when it changes, or a value the user set
   const [numCtxAuto, setNumCtxAuto] = useState(true);
@@ -139,6 +144,22 @@ export default function AgentsClient({
     if (numCtxAuto && numCtx !== fallback) setOpts((prev) => ({ ...prev, ollama: { ...prev.ollama, num_ctx: fallback } }));
   }, [family, infoLoading, info, selection, loadedNumCtx, numCtxAuto, numCtx]);
 
+  // The user's secrets, to choose from
+  useEffect(() => {
+    let live = true;
+    fetch("/api/secrets")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (live) setSecretList(Array.isArray(data?.secrets) ? data.secrets : []);
+      })
+      .catch(() => {
+        if (live) setSecretList([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
   // The check mark after saving goes away by itself
   useEffect(() => {
     if (!saved) return;
@@ -184,6 +205,7 @@ export default function AgentsClient({
     setLoadedNumCtx(null);
     setTools([]);
     setMaxToolCalls(DEFAULT_MAX_TOOL_CALLS);
+    setSecretIds([]);
   }
 
   async function loadAgent(id: string) {
@@ -213,6 +235,8 @@ export default function AgentsClient({
       setTools(savedTools.ok ? savedTools.value : []);
       const savedMax = validateMaxToolCalls(a.maxToolCalls);
       setMaxToolCalls(savedMax.ok ? savedMax.value : DEFAULT_MAX_TOOL_CALLS);
+      const savedSecrets = validateAgentSecrets(a.secrets);
+      setSecretIds(savedSecrets.ok ? savedSecrets.value : []);
     } catch (err) {
       setError((err as Error)?.message || "Failed to load agent");
     }
@@ -252,6 +276,7 @@ export default function AgentsClient({
         settings: settingsToSave(),
         tools,
         maxToolCalls,
+        secrets: secretIds,
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -548,6 +573,50 @@ export default function AgentsClient({
             </div>
           </div>
           {windowHint && <p className={styles.toolHint}>{windowHint}</p>}
+        </section>
+
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>Secrets</h2>
+          {secretList?.length === 0 && (
+            <p className={styles.secretsEmpty}>
+              No secrets yet. Add them on the <Link href="/account">account page</Link>, such as a login, and choose
+              here which ones this agent may fill into web pages.
+            </p>
+          )}
+          {!!secretList?.length && (
+            <div className={styles.toolList}>
+              {secretList.map((secret) => {
+                // Secrets are filled into the pages the agent browses
+                const unavailable = tools.includes("browser") ? null : `Needs ${AGENT_TOOL_INFO.browser.label}`;
+                const checked = secretIds.includes(secret.id);
+                return (
+                  <label
+                    key={secret.id}
+                    className={`${styles.toolOption} ${unavailable ? styles.toolOptionUnavailable : ""}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setSecretIds((prev) =>
+                          e.target.checked ? [...prev, secret.id] : prev.filter((id) => id !== secret.id)
+                        )
+                      }
+                      // One that cannot be used can still be turned off
+                      disabled={saving || (!!unavailable && !checked)}
+                    />
+                    <span className={styles.toolOptionText}>
+                      <span className={`${styles.toolOptionLabel} ${styles.secretHandle}`}>{secret.handle}</span>
+                      <span className={styles.toolOptionDetail}>
+                        <span className={styles.toolOptionHelp}>{secret.description || "No description."}</span>
+                        {unavailable && <span className={styles.toolOptionReason}>{unavailable}</span>}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         <OptionsPanel

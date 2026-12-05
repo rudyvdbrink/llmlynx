@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { listenToUser, type UserEvent } from "./events";
+import { createRedactor } from "@/server/redact";
 import { forgetJobs, isRunning, lastReplyWent, runningCount, runningJob, startJob, stopJob, takeFailure, watchJob } from "./jobs";
 
 const encoder = new TextEncoder();
@@ -104,6 +105,35 @@ describe("jobs", () => {
     expect(seen).toHaveLength(1);
     out.close();
     await tick();
+  });
+
+  it("sends its lines without the user's secrets, also one split over several lines", async () => {
+    const { conversationId, userId } = ids();
+    const out = controlled();
+    const redactor = createRedactor([{ handle: "PW", value: "S3cr3t-Pa55" }]);
+    const job = startJob({ kind: "reply", conversationId, userId, after: 0, run: () => out.stream, redactor });
+    out.write({ message: { thinking: "the password is S3c" } });
+    out.write({ message: { thinking: "r3t-Pa55, so" } });
+    out.write({ message: { content: "Done: S3cr3t" } });
+    out.write({ tool: { id: "c1", label: "Typed “S3cr3t-Pa55”", state: "done" } });
+    out.write({ message: { content: "-Pa55 is not" } });
+    out.write({ error: "S3cr3t-Pa55 failed" });
+    out.close();
+    await tick();
+    await tick();
+    const seen: string[] = [];
+    watchJob(conversationId, job.id, 0, (t) => seen.push(t));
+    const lines = parse(seen);
+    expect(lines.map(({ j: _j, s: _s, ...rest }) => rest)).toEqual([
+      { message: { thinking: "the password is [secret:PW], so" } },
+      // Held back as the start of a secret, then let out when the tool line ended the run of text: a secret is
+      // never split over runs, as tool lines come between the model's turns
+      { message: { content: "Done: S3cr3t" } },
+      { tool: { id: "c1", label: "Typed “[secret:PW]”", state: "done" } },
+      { message: { content: "-Pa55 is not" } },
+      { error: "[secret:PW] failed" },
+      { end: true },
+    ]);
   });
 
   it("goes on when nobody watches, until it is stopped; stopping waits for it", async () => {

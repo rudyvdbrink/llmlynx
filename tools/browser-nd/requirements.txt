@@ -1,5 +1,5 @@
 # The browser server's packages, all pinned (pip freeze). The ones it uses directly:
-# nodriver, mcp, mcp-types, httpx, uvicorn, websockets, brotli. Update them together.
+# nodriver, mcp, mcp-types, httpx, uvicorn, websockets, brotli, pillow. Update them together.
 annotated-types==0.8.0
 anyio==4.16.0
 attrs==26.1.0
@@ -22,6 +22,7 @@ mcp-types==2.3.0
 mss==10.2.0
 nodriver==0.50.99
 opentelemetry-api==1.45.2
+pillow==12.3.0
 pycparser==3.12
 pydantic==2.14.4
 pydantic-core==2.50.5

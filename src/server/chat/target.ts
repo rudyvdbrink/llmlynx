@@ -7,6 +7,8 @@
 import { prisma } from "@/server/db/prisma";
 import { getDefaultSystemPrompt } from "@/server/config";
 import { getApiConfig, getOllamaUrl, type ApiConfig } from "@/server/providers";
+import type { Redactor } from "@/server/redact";
+import { chatSecrets, type ChatSecrets } from "@/server/userSecrets";
 import { fileTextBudget } from "@/server/files/history";
 import { toFunctionTools, type ToolDefinition } from "@/server/tools/definitions";
 import { toolGuidance, toolsFor } from "@/server/tools/policy";
@@ -26,7 +28,7 @@ export type Target = {
   modelKey: string;
   model: string;
   systemPrompt: string | null; // null: the model gets none (plain OpenAI and OpenRouter models)
-  agent: { settings: unknown; tools: unknown; maxToolCalls: number } | null; // set when the user chats with an agent
+  agent: { settings: unknown; tools: unknown; maxToolCalls: number; secrets: unknown } | null; // set when the user chats with an agent
 };
 
 /** Works out which backend and model to use. Returns null if the agent is not the user's. */
@@ -40,7 +42,7 @@ export async function resolveTarget(userId: string, model: unknown, agentId: unk
       modelKey: toSelection("agent", agent.id),
       model: base.model,
       systemPrompt: agent.systemPrompt?.trim() || getDefaultSystemPrompt(),
-      agent: { settings: agent.settings, tools: agent.tools, maxToolCalls: agent.maxToolCalls },
+      agent: { settings: agent.settings, tools: agent.tools, maxToolCalls: agent.maxToolCalls, secrets: agent.secrets },
     };
   }
 
@@ -77,6 +79,8 @@ export type ChatSetup = {
   window: number | null;
   // Everything the model gets besides the conversation, which is stored with a reply
   stored: RequestSetupInput;
+  // The user's secrets: what is taken out of everything the model and the chat view get, and those the agent may fill in
+  secrets: ChatSecrets;
 };
 
 /** The setup of a chat with `target`, or why there cannot be one: the user has no key for its provider. */
@@ -91,12 +95,13 @@ export async function chatSetup(userId: string, target: Target): Promise<ChatSet
   // it gets. A plain chat on OpenAI or OpenRouter only needs how long the model's context is
   const modelInfo = agent || kind !== "ollama" ? await getModelInfo(userId, kind, target.model) : null;
   const capabilities = agent ? (modelInfo?.capabilities ?? null) : null;
-  const tools = toolsFor(agent, capabilities);
+  const secrets = await chatSecrets(userId, agent?.secrets ?? null);
+  const tools = toolsFor(agent, capabilities, secrets.allowed.length > 0);
   const contextTokens =
     kind === "ollama" ? (agent?.settings as { num_ctx?: unknown } | undefined)?.num_ctx : (modelInfo?.contextLength ?? UNKNOWN_WINDOW);
   const maxToolCalls = agent?.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS;
   const systemPrompt =
-    target.systemPrompt !== null && tools.length ? `${target.systemPrompt}\n\n${toolGuidance(tools, maxToolCalls)}` : target.systemPrompt;
+    target.systemPrompt !== null && tools.length ? `${target.systemPrompt}\n\n${toolGuidance(tools, maxToolCalls, secrets.allowed)}` : target.systemPrompt;
   const apiParams = agent && kind !== "ollama" ? apiRequestParams(kind, agent.settings, modelInfo) : undefined;
   const ollamaParams = agent && kind === "ollama" ? ollamaOptions(agent.settings) : undefined;
   return {
@@ -119,13 +124,28 @@ export async function chatSetup(userId: string, target: Target): Promise<ChatSet
       ...(agent ? { options: apiParams ?? ollamaParams } : {}),
       ...(tools.length ? { tools: toFunctionTools(tools) } : {}),
     },
+    secrets,
   };
+}
+
+/**
+ * The messages without the user's secrets: their text and their tool calls'
+ * arguments. What a provider needs back (`extra`) is left as it is.
+ */
+export function redactView(messages: ViewMessage[], redactor: Redactor): ViewMessage[] {
+  if (!redactor.active) return messages;
+  return messages.map((m) =>
+    m.role === "assistant"
+      ? { ...m, content: redactor.text(m.content), ...(m.calls ? { calls: redactor.deep(m.calls) } : {}) }
+      : { ...m, content: redactor.text(m.content) }
+  );
 }
 
 /**
  * The conversation as the model of `setup` gets it, read from the database,
  * with its system prompt. Like the system prompt, it comes from the server,
- * never from the client.
+ * never from the client. Without the user's secrets: also what was said before
+ * a secret was saved.
  */
 export async function chatView(conversationId: string, setup: ChatSetup): Promise<ViewMessage[]> {
   const { tools, vision, contextTokens, systemPrompt } = setup;
@@ -136,7 +156,7 @@ export async function chatView(conversationId: string, setup: ChatSetup): Promis
       : undefined,
     tools: tools.map((t) => t.name),
   });
-  return [...(systemPrompt !== null ? [{ role: "system" as const, content: systemPrompt }] : []), ...history];
+  return redactView([...(systemPrompt !== null ? [{ role: "system" as const, content: systemPrompt }] : []), ...history], setup.secrets.redactor);
 }
 
 /**

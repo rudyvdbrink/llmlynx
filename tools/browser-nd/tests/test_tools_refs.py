@@ -136,7 +136,7 @@ async def test_click_a_point_of_the_screenshot(quiet, monkeypatch):
     said = quiet(t)
 
     async def on_canvas(tab, expression, default=None):
-        return "canvas"
+        return ["canvas", ""]
 
     async def viewport(tab):
         return 1280.0, 900.0

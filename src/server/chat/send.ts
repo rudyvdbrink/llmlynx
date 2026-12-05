@@ -147,6 +147,7 @@ async function startReply({
     // As the tool loop sends the sandbox's image files to the chat view (see runToolLoop)
     showsImages: hasFileTools(setup.tools),
     drafts: true,
+    redactor: setup.secrets.redactor,
   });
 
   // What the security checks log is written in one go when the reply ends
@@ -161,7 +162,7 @@ async function startReply({
       tools,
       maxToolCalls,
       forAgent: !!agent,
-      toolContext: { userId, textBudget: textBudget(setup.contextTokens), conversationId, vision, security },
+      toolContext: { userId, textBudget: textBudget(setup.contextTokens), conversationId, vision, security, secrets: setup.secrets },
     };
     // The working memory goes out with the user's message, and stays with it. A message only gets a
     // copy when it changed: the model has the one before in view
@@ -187,6 +188,7 @@ async function startReply({
     after: position,
     requestId,
     run: () => afterPreparing(userFiles.length ? [{ userFiles }, { status: "reading" }] : [], startModel),
+    redactor: setup.secrets.redactor,
     onEnd: async () => {
       await audit.flush();
       await drainUser(userId);
@@ -467,7 +469,7 @@ function compaction({
         security,
         signal,
         ask: (view) => askModel(setup, view, signal, (usd) => addConversationCost(conversationId, usd)),
-        store: (summary, meta) => saveCheckpointStep(conversationId, summary, meta),
+        store: (summary, meta) => saveCheckpointStep(conversationId, setup.secrets.redactor.text(summary), meta),
       });
       if (!made) send({ error: "There is nothing to compact yet." });
       else {
@@ -533,6 +535,7 @@ export async function startCompaction({
       userId,
       after: last?.position ?? -1,
       run: compaction({ userId, conversationId, keep, target, setup, audit }),
+      redactor: setup.secrets.redactor,
       onEnd: async () => {
         await audit.flush();
         await drainUser(userId);

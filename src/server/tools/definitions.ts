@@ -9,6 +9,7 @@ import type { FileCard } from "@/lib/files";
 import type { StepSecurity } from "@/lib/types";
 import type { ExpectedVersion } from "@/server/files/store";
 import type { SecuritySession } from "@/server/security/engine";
+import type { ChatSecrets } from "@/server/userSecrets";
 import type { ToolServerId } from "./config";
 import { checkStart, checkUrl, shortUrl, shorten, toInteger, urlParameter } from "./args";
 import { BROWSER_TOOLS } from "./browserTools";
@@ -76,7 +77,9 @@ export type ToolResult = {
 /**
  * What a call gets besides its arguments. `textBudget` is the most characters
  * of text its result may have. `security` is the chat's security checks (see
- * server/security/engine.ts); without it, nothing is checked.
+ * server/security/engine.ts); without it, nothing is checked. `secrets` are
+ * the user's secrets (see server/userSecrets.ts): what is taken out of every
+ * result, and those the agent may fill in.
  */
 export type ToolCallContext = {
   userId: string;
@@ -85,6 +88,7 @@ export type ToolCallContext = {
   vision: boolean; // the model can see images
   signal: AbortSignal;
   security?: SecuritySession | null;
+  secrets?: ChatSecrets;
 };
 
 /**

@@ -128,6 +128,15 @@ export type ConversationWithMessages = ConversationSummary & {
   queue: QueueItem[];
 };
 
+// One of the user's secrets as the account and agents pages show it: never its value.
+export type SecretSummary = {
+  id: string;
+  handle: string; // what agents call it by, such as EMAIL_PASSWORD
+  description: string; // what it is for, which agents allowed to use it are told
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type AgentSummary = {
   id: string;
   name: string;

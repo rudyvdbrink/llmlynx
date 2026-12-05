@@ -337,6 +337,24 @@
   cursor: default;
 }
 
+/* Secrets: handles in the code font; without any, where to add them */
+.secretHandle {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.secretsEmpty {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.secretsEmpty a {
+  color: var(--accent);
+}
+.secretsEmpty a:hover {
+  color: var(--accent-hover);
+}
+
 .toolHint,
 .optionHint {
   margin: 0;

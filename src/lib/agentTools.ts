@@ -44,6 +44,7 @@ export type ToolName =
   | AgentToolName
   | BrowserToolName
   | "browser_click_point"
+  | "load_secret"
   | "share_file"
   | "view_image"
   | "undo_file"
@@ -203,7 +204,7 @@ export function isAgentTool(value: unknown): value is AgentToolName {
 export function toolIcon(name: string): ToolIcon {
   if (["share_file", "view_image", "undo_file", "search_workspace", "edit_files", "update_notes"].includes(name)) return "file";
   if (name === "read_run_log") return "code";
-  if ((BROWSER_TOOL_NAMES as readonly string[]).includes(name) || name === "browser_click_point") return "globe";
+  if ((BROWSER_TOOL_NAMES as readonly string[]).includes(name) || name === "browser_click_point" || name === "load_secret") return "globe";
   return isAgentTool(name) ? AGENT_TOOL_INFO[name].icon : "spanner";
 }
 
@@ -223,6 +224,19 @@ export function validateAgentTools(
   if (unknown !== undefined) return { ok: false, message: `Unknown tool: ${String(unknown)}` };
   const value = AGENT_TOOLS.filter((name) => names.includes(name));
   return { ok: true, value: value.filter((name) => !TOOL_REQUIRES[name] || value.includes(TOOL_REQUIRES[name])) };
+}
+
+/**
+ * The secrets an agent may use, from a request: the ids of the user's
+ * secrets, without duplicates. null and undefined mean none. Which of them are
+ * the user's own is checked on the server.
+ */
+export function validateAgentSecrets(input: unknown): { ok: true; value: string[] } | { ok: false; message: string } {
+  if (input == null) return { ok: true, value: [] };
+  if (!Array.isArray(input) || input.some((id) => typeof id !== "string" || !id || id.length > 64)) {
+    return { ok: false, message: "secrets must be a list of secret ids" };
+  }
+  return { ok: true, value: [...new Set(input as string[])] };
 }
 
 // Most characters of the task notes an agent keeps (update_notes)

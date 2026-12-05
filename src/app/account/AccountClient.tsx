@@ -7,10 +7,11 @@ import { useConversationList } from "@/hooks/useConversationList";
 import { useLastChatHref } from "@/hooks/useLastChat";
 import { DEFAULT_SELECTION } from "@/lib/selection";
 import type { ProviderSettings } from "@/lib/providers";
-import type { SessionUser } from "@/lib/types";
+import type { SecretSummary, SessionUser } from "@/lib/types";
 import chatStyles from "../chat/Chat.module.css";
 import styles from "./Account.module.css";
 import ProvidersCard from "./components/ProvidersCard";
+import SecretsCard from "./components/SecretsCard";
 import PasswordCard from "./components/PasswordCard";
 import DeleteAccountCard from "./components/DeleteAccountCard";
 
@@ -18,10 +19,12 @@ export default function AccountClient({
   user,
   memberSince,
   initialProviderSettings,
+  initialSecrets,
 }: {
   user: SessionUser;
   memberSince: string | null;
   initialProviderSettings: ProviderSettings;
+  initialSecrets: SecretSummary[];
 }) {
   const router = useRouter();
 
@@ -69,6 +72,7 @@ export default function AccountClient({
         </header>
 
         <ProvidersCard initialSettings={initialProviderSettings} />
+        <SecretsCard initialSecrets={initialSecrets} />
         <PasswordCard />
         <DeleteAccountCard />
       </div>

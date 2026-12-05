@@ -49,6 +49,7 @@ class Session:
     frames: Any = None  # the iframes of its page (frames.Frames)
     downloads: dict[str, Any] = field(default_factory=dict)  # guid -> download.Tracked
     dialogs: list[str] = field(default_factory=list)  # messages of dialogs the page opened since the last call
+    typed: list[Any] = field(default_factory=list)  # the fields the user's secrets were typed into (cover.Typed)
 
     @property
     def id(self) -> str:

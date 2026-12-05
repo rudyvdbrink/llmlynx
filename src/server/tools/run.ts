@@ -22,6 +22,18 @@ function clip(text: string, max: number): string {
 
 const LIMITED = "too many tool calls in the last few minutes. Answer with what you have.";
 
+/** The result without the user's secrets (see server/redact.ts): its text, and what the chat view shows of it. */
+function redacted(result: ToolResult, ctx: ToolCallContext): ToolResult {
+  const redactor = ctx.secrets?.redactor;
+  if (!redactor?.active) return result;
+  return {
+    ...result,
+    text: redactor.text(result.text),
+    ...(result.label !== undefined ? { label: redactor.text(result.label) } : {}),
+    ...(result.note !== undefined ? { note: redactor.text(result.note) } : {}),
+  };
+}
+
 /**
  * Calls the MCP tool behind `def`, or lets a tool that does more run itself.
  * `answered` is false when the call was not made or the tool did not answer:
@@ -36,7 +48,8 @@ async function callTool(
   if (def.run) {
     if (!checkRateLimit("tools", ctx.userId).allowed) return unanswered(LIMITED);
     try {
-      const result = await def.run(args, ctx);
+      // Secrets go first, so that cutting the text short cannot leave part of one
+      const result = redacted(await def.run(args, ctx), ctx);
       // Room for the notes such a tool adds to a part of its text budget
       return { result: { ...result, text: clip(result.text, ctx.textBudget + 2_000) }, answered: true };
     } catch (err) {
@@ -58,8 +71,9 @@ async function callTool(
     let text = clip(out.text, ctx.textBudget);
     if (!out.isError && def.finish) text = def.finish(text, args, ctx.textBudget);
     text = text.trim();
+    // Last: finish() counts where the next part of a page starts in the text as the server sent it
     return {
-      result: { text: text || (images.length ? "" : "(The tool returned nothing.)"), images, files: [], error: out.isError },
+      result: redacted({ text: text || (images.length ? "" : "(The tool returned nothing.)"), images, files: [], error: out.isError }, ctx),
       answered: true,
     };
   } catch (err) {

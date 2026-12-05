@@ -15,9 +15,11 @@ from urllib.parse import quote
 from mcp_types import BlobResourceContents, EmbeddedResource, ImageContent, TextContent
 from nodriver import cdp
 
+import cover
 import download as downloads
 import intent
 import page
+import redact
 import snapshot as snapshots
 from blocked import refused
 from chrome import user_agent
@@ -37,6 +39,10 @@ CLICK_SETTLE_S = 1.5
 # How long a challenge page gets to pass on its own
 CHALLENGE_WAIT_S = 8.0
 NAV_GRACE_S = 0.4
+# Fields with a secret in them a session keeps, for screenshots (see cover.py)
+MAX_TYPED = 50
+# How long a page gets before a screenshot that could not be checked for secrets is tried again
+SCREENSHOT_RETRY_S = 0.5
 
 KEYS: dict[str, tuple[str, str, int, str | None]] = {
     # key -> (key, code, windowsVirtualKeyCode, text)
@@ -131,10 +137,8 @@ POINT_JS = """function (control, prefer) {
       if (good.length >= 3) break;
     } else if (!within(hit) && !blocker) blocker = hit;
   }
-  const say = (el) => {
-    const text = (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().replace(/\\s+/g, " ").slice(0, 60);
-    return el.tagName.toLowerCase() + (text ? ` "${text}"` : "");
-  };
+  // Its text is cut short in Python, once the user's secrets are out of it
+  const say = (el) => [el.tagName.toLowerCase(), (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().replace(/\\s+/g, " ").slice(0, 2000)];
   return { points: good, blocker: blocker ? say(blocker) : null };
 }"""
 # Run on an iframe element: the top left of its content box in its document's viewport, and, given a point there,
@@ -153,15 +157,22 @@ CENTER_JS = """function () {
   if (el) el.scrollIntoView({ block: "center", inline: "center" });
 }"""
 TEXT_JS = """function () { return ((this.innerText || this.textContent) || "").slice(0, 20000); }"""
-# What a point of the viewport shows: the element the hit test gives it to, in words
+# What a point of the viewport shows: the element the hit test gives it to, as its tag and text (see say)
 AT_POINT_JS = """(([x, y]) => {
   let hit = document.elementFromPoint(x, y);
   while (hit && hit.shadowRoot) { const deeper = hit.shadowRoot.elementFromPoint(x, y); if (!deeper || deeper === hit) break; hit = deeper; }
-  if (!hit) return "";
-  if (hit.tagName === "IFRAME" || hit.tagName === "FRAME") return "an iframe";
-  const text = (hit.getAttribute("aria-label") || hit.innerText || hit.value || hit.title || hit.alt || "").trim().replace(/\\s+/g, " ").slice(0, 60);
-  return hit.tagName.toLowerCase() + (text ? ` "${text}"` : "");
+  if (!hit) return null;
+  if (hit.tagName === "IFRAME" || hit.tagName === "FRAME") return ["an iframe", ""];
+  return [hit.tagName.toLowerCase(), (hit.getAttribute("aria-label") || hit.innerText || hit.value || hit.title || hit.alt || "").trim().replace(/\\s+/g, " ").slice(0, 2000)];
 })(%s)"""
+
+
+def say(element: Any) -> str:
+    """An element in words, from its [tag, text] (POINT_JS, AT_POINT_JS): its text without the user's secrets, cut short."""
+    if not isinstance(element, list) or len(element) != 2:
+        return ""
+    tag, text = str(element[0]), redact.cut(str(element[1] or ""), 60)
+    return tag + (f' "{text}"' if text else "")
 
 
 def size_text(n: int) -> str:
@@ -232,7 +243,7 @@ class Tools:
         if extra:
             lines += extra
         if state.dialogs:
-            lines += [f"The page opened a dialog, which was dismissed ({d})" for d in state.dialogs]
+            lines += [f"The page opened a dialog, which was dismissed ({redact.cut(d, 300)})" for d in state.dialogs]
             state.dialogs.clear()
         lines += notes
         for file in files:
@@ -431,7 +442,7 @@ class Tools:
                 await self._js_on(session, node, CENTER_JS)
                 prefer = None
         if blocker:
-            raise ToolError(f"It is covered by {blocker}. Nothing was done. Close or move what covers it first, then try again.")
+            raise ToolError(f"It is covered by {say(blocker)}. Nothing was done. Close or move what covers it first, then try again.")
         raise ToolError("It is not where it can be clicked: outside the view, or hidden. Nothing was done. Scroll to it, or take a new snapshot.")
 
     async def _move(self, session: Session, x: float, y: float) -> None:
@@ -530,7 +541,7 @@ class Tools:
             width, height = await page.viewport(session.tab)
             if not (0 <= x < width and 0 <= y < height):
                 raise ToolError(f"{x:g}, {y:g} is outside the screen, which is {int(width)} by {int(height)} pixels. Nothing was done.")
-            on = await page.evaluate(session.tab, AT_POINT_JS % json.dumps([x, y]), "")
+            on = say(await page.evaluate(session.tab, AT_POINT_JS % json.dumps([x, y]), None))
             since = time.monotonic()
             before = session.page.navigations
             await self._move(session, x, y)
@@ -542,7 +553,22 @@ class Tools:
             return result
 
     async def type(self, ref: str, text: str, submit: bool, user: str, chat: str, max_chars: int, element: str | None = None) -> list[Any]:
+        return await self._fill(ref, text, None, submit, user, chat, max_chars, element)
+
+    async def type_secret(self, ref: str, handle: str, value: str, submit: bool, user: str, chat: str, max_chars: int, element: str | None = None) -> list[Any]:
+        """Types one of the user's secrets into a field (load_secret): what it says names the secret by its handle,
+        and the field is kept, so that screenshots can tell whether it shows its text (see cover.py)."""
+        if not (handle or "").strip() or not value:
+            raise ToolError("The secret is missing.")
+        return await self._fill(ref, value, handle.strip(), submit, user, chat, max_chars, element)
+
+    async def _fill(
+        self, ref: str, text: str, secret: str | None, submit: bool, user: str, chat: str, max_chars: int, element: str | None
+    ) -> list[Any]:
+        """Types `text` into a field, replacing what it holds, or picks it from a list. `secret`: the handle of the
+        secret `text` is, which what it says shows in its place."""
         session = await self._open_session(user, chat)
+        shown = redact.placeholder(secret) if secret else f'"{redact.cut(text, 200)}"'
         async with session.lock:
             self.manager.touch(session)
             if not (ref or "").strip():
@@ -560,15 +586,18 @@ class Tools:
             kind = await self._js_on(session, node, SELECT_JS, text)
             extra: list[str] = []
             if kind == "no option":
-                raise ToolError(f'No option "{text}" in that list. The snapshot shows its options.')
+                raise ToolError(f"No option {shown} in that list. The snapshot shows its options.")
+            if secret:
+                session.typed = [t for t in session.typed if (t.frame, t.backend) != (node.frame, node.backend)][-(MAX_TYPED - 1) :]
+                session.typed.append(cover.Typed(node.frame, node.backend, secret))
             if kind != "selected":
                 await tab.send(cdp.input_.insert_text(text))
-                extra.append(f"Typed into {entry.describe()} [{ref}].")
+                extra.append(f"Filled the secret {secret} into {entry.describe()} [{ref}]." if secret else f"Typed into {entry.describe()} [{ref}].")
                 if submit:
                     await asyncio.sleep(0.1)
                     await self._press(tab, "Enter")
             else:
-                extra.append(f'Selected "{text}" in {entry.describe()} [{ref}].')
+                extra.append(f"Selected {shown} in {entry.describe()} [{ref}].")
             await self._after_action(session, before)
             result = await self._result(session, max_chars, since=since, extra=extra)
             self.manager.touch(session)
@@ -635,10 +664,46 @@ class Tools:
                 else "The whole page fits in one section."
             )
             more = "This is the end of the page." if scroll["atEnd"] else "There is more below: scroll down with browser_scroll."
-            data = await page.screenshot(tab)
             width, height = await page.viewport(tab)
+            data, covered = await self._covered_screenshot(session, (width, height))
             size = f"The image is {int(width)} by {int(height)} pixels: browser_click_point clicks a point of it."
-            return [TextContent(text=f"{page.describe(info)}\n{where} {more}\n{size}"), ImageContent(data=data, mimeType="image/jpeg")]
+            lines = [page.describe(info), f"{where} {more}", size]
+            if covered:
+                lines.append(f"Secrets on the screen are covered: {', '.join(covered)}.")
+            return [TextContent(text="\n".join(lines)), ImageContent(data=data, mimeType="image/jpeg")]
+
+    async def _covered_screenshot(self, session: Session, viewport: tuple[float, float]) -> tuple[str, list[str]]:
+        """A screenshot with every place a secret of the call shows covered (see cover.py), and the handles covered.
+        Looked for just before and just after the capture, so that what moved meanwhile is covered where it was and
+        where it is. When something cannot be checked, the page gets a moment and one more try; then no screenshot."""
+        redactor = redact.CURRENT.get()
+        tab = session.tab
+        if not redactor:
+            return await page.screenshot(tab), []
+        session.typed = [t for t in session.typed if t.handle in redactor.handles.values()]
+        problem = ""
+        for attempt in range(2):
+            started = time.monotonic()
+            try:
+                before = await cover.scan(tab, session.frames, redactor, session.typed, viewport)
+                data = await page.screenshot(tab)
+                after = await cover.scan(tab, session.frames, redactor, session.typed, viewport)
+            except Exception as err:  # noqa: BLE001
+                log.info("the secrets on the screen could not be looked for: %s", type(err).__name__)
+                problem = "The screenshot was not taken: the page could not be checked for secrets, so one on it could not be covered."
+            else:
+                problem = cover.verdict(before) or cover.verdict(after) or ""
+                log.info("screenshot checked for secrets in %d ms: %d boxes", (time.monotonic() - started) * 1000, len(before.boxes) + len(after.boxes))
+                if not problem:
+                    boxes = before.boxes + after.boxes
+                    if not boxes:
+                        return data, []
+                    return cover.paint(data, boxes, viewport), sorted({b.handle for b in boxes})
+                if not before.gaps and not after.gaps:
+                    break  # the page is as it is: another try sees the same
+            if attempt == 0:
+                await asyncio.sleep(SCREENSHOT_RETRY_S)
+        raise ToolError(problem + " Read the page with browser_snapshot instead.")
 
     async def back(self, user: str, chat: str, max_chars: int) -> list[Any]:
         session = await self._open_session(user, chat)

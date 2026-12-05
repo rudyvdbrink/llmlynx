@@ -8,6 +8,7 @@ import { parseSelection, toSelection } from "@/lib/selection";
 import type { ApprovalDecision, PauseDecision, StepSecurity } from "@/lib/types";
 import type { ReadFact, RunRecord } from "@/server/tools/definitions";
 import { conversationFiles, staleText, staleVersions, type ExpectedVersion, type StaleVersion } from "@/server/files/store";
+import { NO_REDACTION, type Redactor } from "@/server/redact";
 import { addConversationCost, conversationCost } from "./cost";
 import { saveRequestSetup, type RequestSetupInput } from "./setup";
 import type { CheckpointMeta, StepRun } from "./view";
@@ -307,7 +308,8 @@ export type AssistantReply = {
  * keeps the versions of the image files its text shows (see shownImageIds).
  * With `drafts`, the step being collected is also stored every few seconds
  * while it streams, so that a reply cut off by a restart of the server keeps
- * what it wrote (see writeDraft).
+ * what it wrote (see writeDraft). Everything is stored without the user's
+ * secrets (`redactor`, see server/redact.ts).
  */
 export function createAssistantReply({
   conversationId,
@@ -318,6 +320,7 @@ export function createAssistantReply({
   showsImages = false,
   drafts = false,
   draftMs = DRAFT_MS,
+  redactor = NO_REDACTION,
 }: {
   conversationId: string;
   userId: string;
@@ -327,7 +330,9 @@ export function createAssistantReply({
   showsImages?: boolean;
   drafts?: boolean;
   draftMs?: number;
+  redactor?: Redactor;
 }): AssistantReply {
+  const clean = redactor.text;
   let text = "";
   let reasoning = "";
   let saved = false;
@@ -398,12 +403,13 @@ export function createAssistantReply({
     if (saved || finishing || (!text.trim() && !reasoning.trim())) return;
     if (text === drafted.text && reasoning === drafted.reasoning) return;
     const now = { text, reasoning };
+    const stored = { content: clean(now.text), reasoning: clean(now.reasoning) || null };
     if (draft) {
-      await prisma.message.update({ where: { id: draft.id }, data: { content: now.text, reasoning: now.reasoning || null } });
+      await prisma.message.update({ where: { id: draft.id }, data: stored });
     } else {
       setupId ??= await prisma.$transaction((tx) => saveRequestSetup(tx, userId, setup));
       if (saved || finishing) return;
-      const step = await saveStep({ role: "assistant", content: now.text, reasoning: now.reasoning || null, model, setupId });
+      const step = await saveStep({ role: "assistant", ...stored, model, setupId });
       draft = { id: step.id, position: step.position };
     }
     drafted = now;
@@ -431,10 +437,10 @@ export function createAssistantReply({
       const images = showsImages ? await shownImageIds(conversationId, text) : [];
       const metadata = { ...(usage ? { usage } : {}), ...(images.length ? { images } : {}) };
       const data = {
-        content: text,
-        reasoning: reasoning || null,
+        content: clean(text),
+        reasoning: clean(reasoning) || null,
         ...(Object.keys(metadata).length ? { metadata } : {}),
-        ...(toolCalls ? { toolCalls: toolCalls as Prisma.InputJsonValue } : {}),
+        ...(toolCalls ? { toolCalls: redactor.deep(toolCalls) as Prisma.InputJsonValue } : {}),
       };
       let step: { id: string; position: number };
       if (draft) {
@@ -485,7 +491,7 @@ export function createAssistantReply({
     async saveCheckpoint(summary, meta) {
       if (saved) return null;
       try {
-        return await whileStoring(saveCheckpointStep(conversationId, summary, meta));
+        return await whileStoring(saveCheckpointStep(conversationId, clean(summary), meta));
       } catch (err) {
         console.error(`Storing a checkpoint failed: ${(err as Error)?.message || err}`);
         return null;
@@ -513,7 +519,8 @@ export function createAssistantReply({
       run,
     }) {
       // What the model gets is what is stored
-      const text = sent ? sent(content, error) : content;
+      const text = clean(sent ? sent(content, error) : content);
+      label = clean(label);
       const ran: StepRun | null = run?.id ? { id: run.id, kind: run.kind, status: run.status } : null;
       const none: SavedToolResult = { imageIds: [], files: [], content: text };
       if (saved) return none;
@@ -600,11 +607,11 @@ export function createAssistantReply({
             ? { text: staleText(err.stale), note: "files changed meanwhile" }
             : { text: "Error: the result could not be stored, so the sandbox did not change. Try again.", note: "not stored" };
         // The step is stored as the error it became, without its files
-        failure.text = sent ? sent(failure.text, true) : failure.text;
+        failure.text = clean(sent ? sent(failure.text, true) : failure.text);
         let stored: { id?: string; position?: number } = {};
         try {
           const { hash: _hash, sameAs: _sameAs, read: _read, ...kept } = metadata;
-          const errorMeta: Prisma.InputJsonObject = { ...kept, label: failedLabel?.(failure.note) ?? label, error: true };
+          const errorMeta: Prisma.InputJsonObject = { ...kept, label: clean(failedLabel?.(failure.note) ?? label), error: true };
           const { id, position } = await saveStep({ role: "tool", content: failure.text, toolCallId: call.id, toolName: call.name, metadata: errorMeta });
           toolSteps.set(call.id, { id, metadata: errorMeta });
           stored = { id, position };

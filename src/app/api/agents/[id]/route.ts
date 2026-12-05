@@ -5,7 +5,8 @@ import { getCurrentUser } from "@/server/auth/session";
 import { AGENT_SELECT, agentNameError, DUPLICATE_NAME_MESSAGE, storedBaseModel } from "@/server/agents";
 import { jsonError, readJsonObject } from "@/server/http";
 import { optionFamily, validateAgentSettings } from "@/lib/agentSettings";
-import { validateAgentTools, validateMaxToolCalls } from "@/lib/agentTools";
+import { validateAgentSecrets, validateAgentTools, validateMaxToolCalls } from "@/lib/agentTools";
+import { ownSecretIds } from "@/server/userSecrets";
 import { parseBaseModel } from "@/lib/selection";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -22,7 +23,7 @@ export async function GET(_req: Request, ctx: Ctx) {
   return NextResponse.json({ agent });
 }
 
-// PATCH /api/agents/:id -> update name/baseModel/systemPrompt/settings/tools/maxToolCalls
+// PATCH /api/agents/:id -> update name/baseModel/systemPrompt/settings/tools/maxToolCalls/secrets
 export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const user = await getCurrentUser();
@@ -67,6 +68,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
     const maxToolCalls = validateMaxToolCalls(body.maxToolCalls);
     if (!maxToolCalls.ok) return jsonError(maxToolCalls.message, 400);
     data.maxToolCalls = maxToolCalls.value;
+  }
+  if (body.secrets !== undefined) {
+    const secrets = validateAgentSecrets(body.secrets);
+    if (!secrets.ok) return jsonError(secrets.message, 400);
+    data.secrets = await ownSecretIds(user.id, secrets.value);
   }
 
   try {
