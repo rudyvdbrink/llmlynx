@@ -12,7 +12,7 @@ import { markFalsePositive, openSecurity } from "@/server/security/engine";
 import { answerPause } from "@/server/security/pause";
 import { resetScanners } from "@/server/security/scan";
 import { getToolDefinition } from "@/server/tools/definitions";
-import { addMessage, eventsOf, newConversation, newUser } from "@/test/db";
+import { addFile, addMessage, eventsOf, newConversation, newUser } from "@/test/db";
 import { fakes } from "@/test/fakes";
 import { DISPLAY_MESSAGE_SELECT, sharedIds, toDisplayMessages } from "./display";
 import { createAssistantReply } from "./conversation";
@@ -21,7 +21,7 @@ import { runToolLoop, type ModelTurn } from "./toolLoop";
 vi.mock("@/server/tools/mcp", () => import("@/test/fakes"));
 vi.mock("@/server/security/clamd", () => import("@/test/fakes"));
 
-const tools = ["run_code", "install_packages", "share_file"].map((name) => getToolDefinition(name)!);
+const tools = ["run_code", "install_packages", "share_file", "browser_upload"].map((name) => getToolDefinition(name)!);
 const runPython = (code: string) => ({ name: "run_code", arguments: { language: "python", code } });
 
 /**
@@ -29,10 +29,11 @@ const runPython = (code: string) => ({ name: "run_code", arguments: { language: 
  * flagged text is in it already (`flagId`), which with `falsePositive` the
  * user marked a false positive.
  */
-async function chat(turns: ModelTurn["calls"][], { tainted = false, falsePositive = false } = {}) {
+async function chat(turns: ModelTurn["calls"][], { tainted = false, falsePositive = false, attached = [] as string[] } = {}) {
   const userId = await newUser();
   const conversationId = await newConversation(userId);
-  await addMessage(conversationId, { role: "user", content: "Work on it" });
+  const asked = await addMessage(conversationId, { role: "user", content: "Work on it" });
+  for (const name of attached) await addFile(asked, name, `contents of ${name}`);
   let flagId: string | null = null;
   if (tainted) {
     flagId = await addMessage(conversationId, {
@@ -129,6 +130,35 @@ describe("in a tainted chat", () => {
     expect(fakes.installs).toEqual([]);
   });
 
+  it("asks before files go to a website, with their names, and sends them when the user says Send", async () => {
+    fakes.openUrl = "https://mail.example/";
+    const upload = { name: "browser_upload", arguments: { files: ["report.docx"], ref: "e4", element: "Attach files" } };
+    const run = await chat([[upload]], { tainted: true, attached: ["report.docx"] });
+    const pause = await run.paused();
+    expect(pause.kind).toBe("approval");
+    expect(run.lines).toContainEqual({ id: "call_1_0", approval: { detail: "report.docx" } });
+    expect(fakes.sentFiles).toEqual([]);
+    answerPause(pause.id, run.userId, "run");
+    await run.done;
+    expect(fakes.sentFiles.map((f) => f.data)).toEqual(["contents of report.docx"]);
+    expect(await eventsOf(run.userId)).toContainEqual(
+      expect.objectContaining({ tool: "browser_upload", check: "decision", verdict: "allow", decision: "run" })
+    );
+  });
+
+  it("sends no files when the user says Don't send, and records no run", async () => {
+    fakes.openUrl = "https://mail.example/";
+    const upload = { name: "browser_upload", arguments: { files: ["report.docx"], ref: "e4", element: "Attach files" } };
+    const run = await chat([[upload]], { tainted: true, attached: ["report.docx"] });
+    answerPause((await run.paused()).id, run.userId, "skip");
+    await run.done;
+    expect(fakes.sentFiles).toEqual([]);
+    expect(run.lines.at(-1)).toMatchObject({ state: "error", label: "Could not attach report.docx in the browser (not sent)" });
+    const [step] = (await run.rows()).filter((r) => r.toolName === "browser_upload");
+    expect(step.content).toContain("Error: not sent: the user chose not to send the files. Go on without them.");
+    expect(await prisma.sandboxRun.count({ where: { conversationId: run.conversationId } })).toBe(0);
+  });
+
   it("ends the reply when the chat is stopped while it asks (or nobody answers in time)", async () => {
     const run = await chat([[runPython("x")], [runPython("y")]], { tainted: true });
     const pause = await run.paused();
@@ -179,6 +209,14 @@ describe("in a chat that is not tainted", () => {
     await run.done;
     expect(run.pauses).toEqual([]);
     expect(fakes.runs).toHaveLength(1);
+  });
+
+  it("sends files to a website without asking", async () => {
+    fakes.openUrl = "https://mail.example/";
+    const run = await chat([[{ name: "browser_upload", arguments: { files: ["report.docx"] } }]], { attached: ["report.docx"] });
+    await run.done;
+    expect(run.pauses).toEqual([]);
+    expect(fakes.sentFiles).toHaveLength(1);
   });
 });
 

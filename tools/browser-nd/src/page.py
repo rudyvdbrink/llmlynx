@@ -41,6 +41,20 @@ class TabState:
     loaded: asyncio.Event = field(default_factory=asyncio.Event)
     navigations: int = 0
     dialogs: list[str] = field(default_factory=list)
+    # Requests in flight that send a large or a file body, as an upload does: request id -> when it started
+    sending: dict[str, float] = field(default_factory=dict)
+
+
+# Chrome leaves out a request's body when it holds a file or is large; a body this large counts as an upload too
+UPLOAD_BODY_CHARS = 64 * 1024
+
+
+def is_upload(request: Any) -> bool:
+    """Whether a request sends what an upload sends: a body Chrome left out, or a large one."""
+    if str(getattr(request, "method", "")).upper() not in ("POST", "PUT", "PATCH") or not getattr(request, "has_post_data", False):
+        return False
+    body = getattr(request, "post_data", None)
+    return body is None or len(body) >= UPLOAD_BODY_CHARS
 
 
 async def attach(tab: Any, state: TabState) -> None:
@@ -51,6 +65,8 @@ async def attach(tab: Any, state: TabState) -> None:
     def on_request(event: cdp.network.RequestWillBeSent, _tab: Any = None) -> None:
         state.inflight.add(str(event.request_id))
         state.last_activity = time.monotonic()
+        if is_upload(event.request):
+            state.sending[str(event.request_id)] = time.monotonic()
 
     def on_response(event: cdp.network.ResponseReceived, _tab: Any = None) -> None:
         if event.type_ == cdp.network.ResourceType.DOCUMENT and str(event.frame_id) == state.main_frame:
@@ -58,6 +74,7 @@ async def attach(tab: Any, state: TabState) -> None:
 
     def on_done(event: Any, _tab: Any = None) -> None:
         state.inflight.discard(str(event.request_id))
+        state.sending.pop(str(event.request_id), None)
         state.last_activity = time.monotonic()
 
     def on_load(event: cdp.page.LoadEventFired, _tab: Any = None) -> None:
@@ -68,6 +85,7 @@ async def attach(tab: Any, state: TabState) -> None:
             state.main_frame = str(event.frame.id_)
             state.navigations += 1
             state.inflight.clear()
+            state.sending.clear()
 
     def on_dialog(event: cdp.page.JavascriptDialogOpening, _tab: Any = None) -> None:
         # Cut short when it is told, once the user's secrets are out of it (see redact.py)

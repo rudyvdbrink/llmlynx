@@ -10,6 +10,7 @@ import { baseName } from "@/lib/files";
 import { findFile, type ConversationFile } from "@/server/files/store";
 import { LANGUAGE_LABELS, languageOf } from "@/server/sandbox/runCode";
 import { shorten, toList } from "@/server/tools/args";
+import { uploadNames } from "@/server/tools/browserTools";
 import { getToolDefinition, type Args } from "@/server/tools/definitions";
 
 /** A stored tool step, with the arguments of its call. */
@@ -153,6 +154,8 @@ function describe(step: ToolStep, files: ConversationFile[]): Described {
       return { kind: "used", text: `the browser: scrolled ${text(args.direction) || "down"}` };
     case "browser_back":
       return { kind: "used", text: "the browser: went back" };
+    case "browser_upload":
+      return { kind: "used", text: `the browser: attached ${shorten(uploadNames(args).join(", "), MAX_TEXT) || "files"}` };
     case "web_fetch":
       return { kind: "downloaded", text: page(args.url) };
     case "web_search":

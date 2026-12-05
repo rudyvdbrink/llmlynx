@@ -15,7 +15,7 @@ const success = (text: string): ToolResult => ({ text, images: [], files: [], er
 
 // These fetch nothing and run nothing. What read_result gives was checked when it first arrived, and
 // what was withheld then was never stored
-const LOCAL = { untrustedOutput: false, exec: false };
+const LOCAL = { untrustedOutput: false, exec: false, sendsFiles: false };
 
 export const MEMORY_TOOLS: ToolDefinition[] = [
   {

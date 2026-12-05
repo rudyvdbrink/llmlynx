@@ -36,7 +36,7 @@ const MAX_CELLS = 500;
 // The file tools fetch nothing from the internet. The files they read were
 // checked when they arrived; the text of an untrusted file (from code, or
 // downloaded) is scanned before the model reads it (see read_file)
-const LOCAL = { untrustedOutput: false, exec: false };
+const LOCAL = { untrustedOutput: false, exec: false, sendsFiles: false };
 
 const failure = (text: string): ToolResult => ({ text: `Error: ${text}`, images: [], files: [], error: true });
 const success = (text: string): ToolResult => ({ text, images: [], files: [], error: false });

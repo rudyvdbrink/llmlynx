@@ -55,7 +55,7 @@ COPY src ./src
 # Chromium runs as an unprivileged user, with its sandbox (see the seccomp profile in docker-compose.yml)
 RUN useradd --uid 10001 --create-home --home-dir /home/browser --shell /usr/sbin/nologin browser \
     && chown -R browser:browser /opt/template \
-    && mkdir -p /profiles && chown browser:browser /profiles
+    && mkdir -p /profiles /uploads && chown browser:browser /profiles /uploads
 USER browser
 WORKDIR /app/src
 EXPOSE 8080

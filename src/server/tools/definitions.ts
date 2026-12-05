@@ -93,11 +93,12 @@ export type ToolCallContext = {
 
 /**
  * What a tool does that the security checks care about. Every tool states
- * both, so a new tool cannot be added without deciding them.
+ * each, so a new tool cannot be added without deciding them.
  */
 export type ToolEffects = {
   untrustedOutput: boolean; // its result comes from the internet, or from code
   exec: boolean; // runs code in the chat's sandbox: in a tainted chat, the user is asked first
+  sendsFiles: boolean; // sends files of the chat's sandbox to a website: in a tainted chat, the user is asked first
 };
 
 /** The tool to call on the MCP server, or an error text for the model when its arguments are unusable. */
@@ -215,7 +216,7 @@ const WEB_TOOLS: ToolDefinition[] = [
     server: "search",
     needs: ["tools"],
     timeoutMs: 30_000,
-    effects: { untrustedOutput: true, exec: false },
+    effects: { untrustedOutput: true, exec: false, sendsFiles: false },
     label(args, state) {
       const query = typeof args.query === "string" && args.query.trim() ? `: ${shorten(args.query)}` : "";
       const what = isImageSearch(args) ? "the web for images" : "the web";
@@ -258,7 +259,7 @@ const WEB_TOOLS: ToolDefinition[] = [
     needs: ["tools"],
     // TinEye downloads the image first: SearXNG gives it 25 seconds
     timeoutMs: 45_000,
-    effects: { untrustedOutput: true, exec: false },
+    effects: { untrustedOutput: true, exec: false, sendsFiles: false },
     label(args, state) {
       const image = typeof args.url === "string" && args.url.trim() ? shortUrl(args.url) : "an image";
       if (state === "running") return `Searching the web for copies of ${image}`;
@@ -290,7 +291,7 @@ const WEB_TOOLS: ToolDefinition[] = [
     server: "search",
     needs: ["tools"],
     timeoutMs: 30_000,
-    effects: { untrustedOutput: true, exec: false },
+    effects: { untrustedOutput: true, exec: false, sendsFiles: false },
     label(args, state) {
       const page = shortUrl(args.url);
       if (state === "running") return `Reading ${page}`;

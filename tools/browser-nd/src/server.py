@@ -6,6 +6,10 @@ from MCP_AUTH_TOKEN. GET /health answers without one.
 The `user` and `session` arguments are the ids the app adds to every call
 from its own record of the chat; the model never sees them. `max_chars` is
 the most characters of text the app wants back.
+
+PUT /files?user=...&session=...&name=... (with the token) takes one file for
+the chat's open page, its bytes as the body, streamed to disk without a size
+limit; it answers with the id browser_upload takes (see uploads.py).
 """
 
 import asyncio
@@ -17,6 +21,7 @@ import os
 import sys
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
+from urllib.parse import parse_qs
 
 import uvicorn
 from mcp.server.mcpserver import MCPServer
@@ -27,6 +32,7 @@ from pydantic import BaseModel, Field
 
 import chrome
 import redact
+import uploads
 from sessions import Manager
 from tools import DEFAULT_MAX_CHARS, Tools
 from urlcheck import ToolError
@@ -234,6 +240,30 @@ async def browser_screenshot(user: User, session: Chat, max_chars: MaxChars = DE
     return await run("browser_screenshot", lambda: tools.screenshot(user, session), secrets)
 
 
+class UploadArg(BaseModel):
+    id: str = Field(description="The id PUT /files answered with")
+    path: str = Field(default="", description="The file's path in the chat's sandbox, for a page that asks for a folder")
+
+
+@server.tool(
+    description="Gives the open page files sent with PUT /files: to the file choice it asks for; or, by a ref, to that "
+    "file field, to the file choice that clicking that button opens, or dropped on that area. Waits while the page "
+    "uploads them and returns a new snapshot.",
+    structured_output=False,
+)
+async def browser_upload(
+    files: Annotated[list[UploadArg], Field(description="The files, in order")],
+    user: User,
+    session: Chat,
+    ref: Annotated[str, Field(description="A ref from the last snapshot; none for the file choice the page asks for")] = "",
+    element: Annotated[str | None, Field(description="The element in words from its snapshot line, such as its name")] = None,
+    max_chars: MaxChars = DEFAULT_MAX_CHARS,
+    secrets: Secrets = None,
+) -> list:
+    chosen = [{"id": f.id, "path": f.path} for f in files]
+    return await run("browser_upload", lambda: tools.upload(chosen, ref, element, user, session, max_chars), secrets)
+
+
 @server.tool(description="Goes back to the previous page of the session and returns a snapshot.", structured_output=False)
 async def browser_back(user: User, session: Chat, max_chars: MaxChars = DEFAULT_MAX_CHARS, secrets: Secrets = None) -> list:
     return await run("browser_back", lambda: tools.back(user, session, max_chars), secrets)
@@ -255,8 +285,42 @@ async def _respond(send: Any, status: int, body: dict) -> None:
     await send({"type": "http.response.body", "body": payload})
 
 
+async def _take_file(scope: dict, receive: Any, send: Any) -> Any:
+    """PUT /files: one file for the chat's open page, written to disk as it comes (see uploads.py)."""
+    query = parse_qs(scope.get("query_string", b"").decode("utf-8", "replace"))
+    user, chat, name = (query.get(key, [""])[0] for key in ("user", "session", "name"))
+    try:
+        session = manager.live(user, chat) if user and chat else None
+    except ToolError as err:
+        return await _respond(send, 403, {"error": str(err)})
+    if session is None or session.tab is None or session.live.upload_dir is None:
+        return await _respond(send, 409, {"error": "No page is open in the browser. Open one with browser_open first."})
+    manager.touch(session)
+    writer = uploads.Writer(session.live.upload_dir, name)
+    try:
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                writer.abort()
+                return None
+            body = message.get("body", b"")
+            if body:
+                writer.write(body)
+            if not message.get("more_body"):
+                break
+        file_id = writer.finish()
+    except Exception:
+        writer.abort()
+        log.exception("a file for the page could not be stored")
+        return await _respond(send, 500, {"error": "The browser could not store the file."})
+    log.info("session %s: a file for the page, %d bytes", session.id, writer.size)
+    manager.touch(session)
+    return await _respond(send, 200, {"id": file_id, "name": writer.name, "size": writer.size})
+
+
 class Guard:
-    """Answers /health, starts and stops the sessions with the server, and lets only requests with the token through to /mcp."""
+    """Answers /health, starts and stops the sessions with the server, and lets only requests with the token through to
+    /mcp and /files."""
 
     def __init__(self, app: Any):
         self.app = app
@@ -267,6 +331,7 @@ class Guard:
             async def receive_with_hooks() -> dict:
                 message = await receive()
                 if message["type"] == "lifespan.startup":
+                    chrome.clear_uploads()
                     await manager.start()
                 elif message["type"] == "lifespan.shutdown":
                     await manager.shutdown()
@@ -278,11 +343,14 @@ class Guard:
         path = scope["path"]
         if path == "/health" and scope["method"] == "GET":
             return await _respond(send, 200, {"status": "ok", "sessions": len(manager.sessions)})
-        if path != "/mcp":
+        files = path == "/files" and scope["method"] == "PUT"
+        if path != "/mcp" and not files:
             return await _respond(send, 404, {"error": "Not found"})
         headers = dict(scope["headers"])
         if not hmac.compare_digest(_digest(headers.get(b"authorization", b"")), TOKEN_DIGEST):
             return await _respond(send, 401, {"jsonrpc": "2.0", "error": {"code": -32000, "message": "Unauthorized"}, "id": None})
+        if files:
+            return await _take_file(scope, receive, send)
         return await self.app(scope, receive, send)
 
 

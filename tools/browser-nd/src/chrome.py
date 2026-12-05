@@ -26,6 +26,9 @@ log = logging.getLogger("llmlynx-browser.chrome")
 CHROME = os.environ.get("CHROME_PATH", "/usr/bin/chromium")
 TEMPLATE_DIR = Path(os.environ.get("TEMPLATE_DIR", "/opt/template"))
 SESSIONS_DIR = Path(os.environ.get("SESSIONS_DIR", "/profiles"))
+# The files the sessions' pages are given (see uploads.py): on disk, not in the tmpfs of the profiles, as they can be
+# large. They are the user's own files, which the app keeps on disk too
+UPLOADS_DIR = Path(os.environ.get("UPLOADS_DIR", "/uploads"))
 PROXY = os.environ.get("EGRESS_PROXY") or None
 WIDTH, HEIGHT = 1280, 900
 # uBlock Origin Lite
@@ -110,6 +113,9 @@ def chrome_args(profile_dir: Path, port: int, *, sandbox: bool = True, extra: li
         # WebGL through SwiftShader: there is no GPU, and a Chrome without WebGL stands out
         "--enable-unsafe-swiftshader",
         "--ignore-gpu-blocklist",
+        # No showOpenFilePicker, showDirectoryPicker or showSaveFilePicker: CDP cannot answer them (see choosers.py),
+        # and sites without them take files through a file field and save them as downloads, as for Firefox and Safari
+        "--disable-blink-features=FileSystemAccessLocal",
     ]
     if PROXY:
         ours += [f"--proxy-server={PROXY}", "--proxy-bypass-list=<-loopback>"]
@@ -137,6 +143,7 @@ class Live:
     process: asyncio.subprocess.Process
     browser: nodriver.Browser
     port: int
+    upload_dir: Path | None = None  # the files its pages are given (see uploads.py)
 
     async def close(self) -> None:
         for target in list(self.browser.targets):
@@ -151,6 +158,8 @@ class Live:
         await stop_process(self.process)
         await self.display.stop()
         shutil.rmtree(self.root, ignore_errors=True)
+        if self.upload_dir is not None:
+            await asyncio.to_thread(shutil.rmtree, self.upload_dir, True)
 
 
 async def wait_for_devtools(port: int, timeout: float = DEVTOOLS_TIMEOUT_S) -> dict:
@@ -223,7 +232,7 @@ async def launch() -> Live:
         await display.stop()
         shutil.rmtree(root, ignore_errors=True)
         raise
-    live = Live(session_id, root, profile_dir, download_dir, display, process, browser, port)
+    live = Live(session_id, root, profile_dir, download_dir, display, process, browser, port, UPLOADS_DIR / session_id)
     try:
         # Warm-up is done when the ad blocker runs and about:blank is loaded
         if not await extension_enabled(browser):
@@ -233,6 +242,21 @@ async def launch() -> Live:
         await live.close()
         raise
     return live
+
+
+def clear_uploads() -> None:
+    """Deletes the files of sessions that ended without closing, as when the server stopped."""
+    if UPLOADS_DIR.is_dir():
+        for stale in UPLOADS_DIR.iterdir():
+            if stale.is_dir():
+                shutil.rmtree(stale, ignore_errors=True)
+            else:
+                stale.unlink(missing_ok=True)
+
+
+async def websocket_url(port: int) -> str:
+    """The browser's DevTools WebSocket, for a connection of its own."""
+    return str((await wait_for_devtools(port, timeout=5))["webSocketDebuggerUrl"])
 
 
 async def extension_enabled(browser: nodriver.Browser, extension_id: str = EXTENSION_ID) -> bool:

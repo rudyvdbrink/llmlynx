@@ -50,6 +50,7 @@ class Session:
     downloads: dict[str, Any] = field(default_factory=dict)  # guid -> download.Tracked
     dialogs: list[str] = field(default_factory=list)  # messages of dialogs the page opened since the last call
     typed: list[Any] = field(default_factory=list)  # the fields the user's secrets were typed into (cover.Typed)
+    choosers: Any = None  # the file choices its page asks for (choosers.Watcher)
 
     @property
     def id(self) -> str:
@@ -232,6 +233,8 @@ class Manager:
             try:
                 if session.frames is not None:
                     await session.frames.close()
+                if session.choosers is not None:
+                    await session.choosers.close()
                 await session.live.close()
             except Exception as err:  # noqa: BLE001
                 log.warning("closing session %s failed: %s", session.id, err)
