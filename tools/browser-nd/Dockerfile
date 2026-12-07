@@ -15,8 +15,8 @@
 # release: the moment the pinned Chromium was out for amd64 and arm64 (see
 # scripts/debian_snapshot.py). The workflow bumps both together.
 FROM python:3.13-slim-bookworm AS base
-ARG CHROMIUM_VERSION=156.0.8078.114-1~deb12u1
-ARG DEBIAN_SNAPSHOT=20261128T112414Z
+ARG CHROMIUM_VERSION=156.0.8078.129-1~deb12u1
+ARG DEBIAN_SNAPSHOT=20261204T122535Z
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
