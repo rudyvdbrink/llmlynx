@@ -1,7 +1,11 @@
 "use client";
 
-import { Fragment, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { HelpIcon, ResetIcon, SlidersIcon } from "@/components/icons";
+import form from "@/components/Form.module.css";
+import Slider from "@/components/Slider";
 import Collapsible from "./Collapsible";
+import HelpDialog, { HelpList } from "./HelpDialog";
 import { optionFamily, type AgentSettings, type OptionFamily, type OptionValue } from "@/lib/agentSettings";
 import type { ProviderId } from "@/lib/providers";
 import { parseBaseModel } from "@/lib/selection";
@@ -45,7 +49,7 @@ function NumberBox({
   return (
     <input
       id={id}
-      className={field.key === "seed" ? styles.seedNumber : undefined}
+      className={form.input}
       type="number"
       {...field.number}
       placeholder={field.noDefault}
@@ -93,7 +97,7 @@ function OptionRow({
       return (
         <textarea
           id={id}
-          className={styles.stopInput}
+          className={form.textarea}
           rows={2}
           placeholder={field.lines.placeholder}
           value={value === undefined ? "" : String(value)}
@@ -109,7 +113,7 @@ function OptionRow({
       return (
         <select
           id={id}
-          className={styles.inlineSelect}
+          className={form.select}
           value={selected ? String(selected.value) : ""}
           onChange={(e) => onChange(choices.find((c) => String(c.value) === e.target.value)?.value)}
           disabled={disabled}
@@ -129,9 +133,8 @@ function OptionRow({
       // A typed value between two stops shows at the lower one
       const index = Math.max(0, stops.filter((s) => s <= position).length - 1);
       return (
-        <input
+        <Slider
           id={id}
-          type="range"
           min={0}
           max={stops.length - 1}
           step={1}
@@ -144,9 +147,8 @@ function OptionRow({
     }
     if (field.slider) {
       return (
-        <input
+        <Slider
           id={id}
-          type="range"
           {...field.slider}
           value={numeric ?? field.slider.min}
           onChange={(e) => onChange(parseOptionValue(field, e.target.value))}
@@ -161,7 +163,7 @@ function OptionRow({
   const hasMainControl = field.slider || field.doublingSliderTo || field.choices || field.reasoningChoices || field.lines;
 
   const label = (
-    <label className={styles.optionLabel} htmlFor={hasMainControl ? id : `${id}-number`}>
+    <label className={form.label} htmlFor={hasMainControl ? id : `${id}-number`}>
       {field.label}
     </label>
   );
@@ -238,56 +240,32 @@ function OptionsHelp({
   groups: OptionGroup[];
 }) {
   return (
-    <dialog ref={dialogRef} className={styles.helpDialog} aria-labelledby="agent-help-title">
-      <div className={styles.helpContent}>
-        <div className={styles.helpHeader}>
-          <h3 id="agent-help-title">Agent options</h3>
-          <button type="button" className={styles.closeBtn} onClick={() => dialogRef.current?.close()} aria-label="Close">
-            ×
-          </button>
-        </div>
-        <div className={styles.helpBody}>
-          <p className={styles.helpText}>{PROVIDER_HELP[provider](model)}</p>
-          {groups.map((group) => (
-            <section key={group.title ?? "options"}>
-              {group.title ? <h4 className={styles.helpGroup}>{group.title}</h4> : <div className={styles.helpGap} />}
-              <dl className={styles.helpList}>
-                {group.fields.map((field) => (
-                  <Fragment key={field.key}>
-                    <dt>{field.label}</dt>
-                    <dd>{field.help}</dd>
-                  </Fragment>
-                ))}
-              </dl>
-            </section>
-          ))}
-          <section>
-            <h4 className={styles.helpGroup}>Tools</h4>
-            <p className={styles.helpText}>
-              A tool can only be checked when the model can use it. Screenshots also need a model that can see images.
-              {provider !== "ollama" && " Web pages the agent reads are sent to the provider, like the rest of the chat."}
-            </p>
-          </section>
-          <section>
-            <h4 className={styles.helpGroup}>When a model goes away</h4>
-            <p className={styles.helpText}>
-              {provider === "ollama"
-                ? "If a model is removed from your Ollama server, or the server cannot be reached, the agent is greyed out in the model list on the chat page."
-                : "Providers retire models. Where the date is known, the model list shows it. Once the model is gone, the agent is greyed out in the model list on the chat page."}{" "}
-              Nothing of the agent is lost: pick another base model here and update it.
-            </p>
-          </section>
-        </div>
-      </div>
-    </dialog>
+    <HelpDialog dialogRef={dialogRef} title="Generation options">
+      <p className={styles.helpText}>{PROVIDER_HELP[provider](model)}</p>
+      {groups.map((group) => (
+        <section key={group.title ?? "options"}>
+          {group.title ? <h4 className={styles.helpGroup}>{group.title}</h4> : <div className={styles.helpGap} />}
+          <HelpList items={group.fields.map((field) => ({ term: field.label, text: field.help }))} />
+        </section>
+      ))}
+      <section>
+        <h4 className={styles.helpGroup}>When a model goes away</h4>
+        <p className={styles.helpText}>
+          {provider === "ollama"
+            ? "If a model is removed from your Ollama server, or the server cannot be reached, the agent is greyed out in the model list on the chat page."
+            : "Providers retire models. Where the date is known, the model list shows it. Once the model is gone, the agent is greyed out in the model list on the chat page."}{" "}
+          Nothing of the agent is lost: pick another base model here and update it.
+        </p>
+      </section>
+    </HelpDialog>
   );
 }
 
 /**
- * The generation options, behind a button that opens them, with the help button
+ * The generation options, behind a line that opens them, with the help button
  * at their foot. The options depend on the model. When it changes, the previous
  * model's options stay in place, dimmed, until the new ones arrive and fade in, and
- * the panel eases to its new height. A spinner on the button shows this also while
+ * the panel eases to its new height. A spinner on the line shows this also while
  * the panel is closed.
  */
 export default function OptionsPanel({
@@ -324,7 +302,7 @@ export default function OptionsPanel({
   const noOptions = !loading && groups.length === 0;
 
   return (
-    <Collapsible title="Generation options" busy={loading ? { label: `Loading options for ${model}` } : null}>
+    <Collapsible title="Generation options" icon={<SlidersIcon />} busy={loading ? { label: `Loading options for ${model}` } : null}>
       {/* Sits over the options without taking room */}
       {loading && (
         <div className={styles.optionsLoading}>
@@ -342,8 +320,7 @@ export default function OptionsPanel({
         <div key={shown?.model ?? "none"} className={styles.optionsFadeIn}>
           {basicsOnly && (
             <p className={styles.optionsNote}>
-              It is not known which options {model} takes, because it is not in OpenRouter&apos;s public list of models
-              or that list could not be loaded. Only the basics are shown.
+              The options of {model} are not known, so only the basics are shown.
             </p>
           )}
           {noOptions && <p className={styles.optionsNote}>{model} has no options that can be set.</p>}
@@ -369,10 +346,17 @@ export default function OptionsPanel({
         </div>
       </div>
       <div className={styles.optionsFooter}>
-        <button type="button" className={styles.secondaryBtn} onClick={() => helpRef.current?.showModal()}>
+        <button type="button" className={`${form.button} ${form.quiet}`} onClick={() => helpRef.current?.showModal()}>
+          <HelpIcon />
           Help
         </button>
-        <button type="button" className={styles.resetBtn} onClick={() => onReset(family)} disabled={disabled || loading}>
+        <button
+          type="button"
+          className={`${form.button} ${form.quiet}`}
+          onClick={() => onReset(family)}
+          disabled={disabled || loading}
+        >
+          <ResetIcon />
           Reset to defaults
         </button>
       </div>

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import styles from "./Sidebar.module.css";
 import ModelPicker, { type PickerItem } from "./ModelPicker";
-import { BrainIcon, CloudIcon, RobotIcon, ServerIcon } from "@/components/icons";
+import { BrainIcon, CloudIcon, HouseIcon, RobotIcon } from "@/components/icons";
 import { useAgentList, useAgentStatuses, useProviderModels, useProviderSettings } from "@/hooks/useModelCatalog";
 import { DEFAULT_MODELS, isKeyProvider, isProviderReady, PROVIDER_LABELS, PROVIDERS } from "@/lib/providers";
 import {
@@ -99,13 +99,12 @@ export default function ModelSection({
   const currentProblem = isAgent ? statuses[current.value]?.unavailable : null;
 
   // The user's own server, an outside provider, or the agents
-  const KindIcon = isAgent ? RobotIcon : current.kind === "ollama" ? ServerIcon : CloudIcon;
+  const KindIcon = isAgent ? RobotIcon : current.kind === "ollama" ? HouseIcon : CloudIcon;
 
   return (
     <div className={styles.modelBlock}>
       <ModelPicker
-        icon={<KindIcon className={styles.rowIcon} />}
-        triggerClassName={styles.rowSelect}
+        icon={<KindIcon />}
         label="Provider"
         items={kinds}
         value={current.kind}
@@ -116,8 +115,7 @@ export default function ModelSection({
         disabled={disabled}
       />
       <ModelPicker
-        icon={<BrainIcon className={styles.rowIcon} />}
-        triggerClassName={styles.rowSelect}
+        icon={<BrainIcon />}
         label={isAgent ? "Agent" : "Model"}
         items={items}
         value={current.value}

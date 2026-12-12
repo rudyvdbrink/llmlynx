@@ -37,7 +37,7 @@ export default function ModelPicker({
   searchPlaceholder,
   disabled,
   icon,
-  triggerClassName,
+  look = "row",
   openAtTop,
 }: {
   label: string;
@@ -55,7 +55,8 @@ export default function ModelPicker({
   disabled?: boolean;
   // Shown on the button, before the current value
   icon?: React.ReactNode;
-  triggerClassName?: string;
+  // A row of the sidebar, or a field of a page
+  look?: "row" | "field";
   // Open at the start of the list, even when the current value is further down
   openAtTop?: boolean;
 }) {
@@ -155,11 +156,11 @@ export default function ModelPicker({
       <button
         type="button"
         ref={triggerRef}
-        className={`${styles.modelSelect} ${styles.pickerTrigger} ${triggerClassName ?? ""}`}
+        className={`${styles.pickerTrigger} ${look === "field" ? styles.pickerField : ""}`}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-label={`${label}: ${valueLabel}`}
-        title={valueLabel}
+        title={look === "field" ? `${label}: ${valueLabel}` : valueLabel}
         onClick={() => (isOpen ? close(false) : onOpenChange(true))}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" && !isOpen) {

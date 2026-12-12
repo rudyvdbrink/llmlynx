@@ -87,7 +87,7 @@
 
 /* Focus rings are drawn inside: the sidebar clips anything outside it */
 .navLink:focus-visible,
-.rowSelect:focus-visible,
+.pickerTrigger:focus-visible,
 .conversationSearch:focus-visible,
 .conversationMainBtn:focus-visible,
 .kebabBtn:focus-visible,
@@ -139,63 +139,57 @@
 /* Model select block */
 .modelBlock { display: flex; flex-direction: column; gap: 2px; }
 
-/* A select, or the model picker's button: the browser's own select arrow is
-   replaced, so both draw the same chevron with the same text inset. The agents
-   and skills pages use it too; .rowSelect makes it a row of the sidebar. */
-.modelSelect {
-  appearance: none;
-  -webkit-appearance: none;
-  display: block;
-  width: 100%;
-  height: 32px;
-  margin: 0;
-  padding: 0 30px 0 10px;
-  background-color: var(--surface);
-  /* Chevron in var(--muted); a data URI cannot use CSS variables */
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa4b2' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  /* Inside the 1px border: the chevron's center is 16px from the outer edge */
-  background-position: right 9px center;
-  background-size: 12px 12px;
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-family: inherit;
-  font-size: 13px;
-  line-height: normal;
-  text-align: left;
-  outline: none;
-  cursor: pointer;
-}
-/* The focus ring is drawn inside the border: the sidebar clips anything outside it. */
-.modelSelect:focus {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.modelSelect:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.modelSelect.rowSelect {
-  background-color: transparent;
-  background-position: right 10px center;
-  border: none;
-  color: var(--text-soft);
-}
-.modelSelect.rowSelect:focus:not(:focus-visible) { box-shadow: none; }
-.modelSelect.rowSelect:hover:not(:disabled) { background-color: var(--row-hover); color: var(--text); }
-.modelSelect.rowSelect[aria-expanded="true"] { background-color: var(--row-active); color: var(--text); }
-
-/* Model picker: a .modelSelect button that opens a list */
+/* Model picker (ModelPicker.tsx): a button that opens a list. Here it is a row
+   of the sidebar; .pickerField makes it a field, for the other pages. */
 .picker {
   position: relative;
+  min-width: 0;
 }
 .pickerTrigger {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  padding: 0 30px 0 10px;
+  background-color: transparent;
+  /* Chevron in var(--muted); a data URI cannot use CSS variables */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa4b2' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px 12px;
+  color: var(--text-soft);
+  border: none;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: normal;
+  text-align: left;
+  cursor: pointer;
 }
+.pickerTrigger > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.pickerTrigger:hover:not(:disabled) { background-color: var(--row-hover); color: var(--text); }
+.pickerTrigger[aria-expanded="true"] { background-color: var(--row-active); color: var(--text); }
+.pickerTrigger:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.pickerTrigger.pickerField {
+  height: 38px;
+  padding: 0 34px 0 12px;
+  background-color: var(--field-solid);
+  background-position: right 12px center;
+  color: var(--text);
+  font-size: 14px;
+}
+.pickerTrigger.pickerField:hover:not(:disabled),
+.pickerTrigger.pickerField[aria-expanded="true"] { background-color: var(--row-active); }
 .pickerValue {
   min-width: 0;
   overflow: hidden;
@@ -459,7 +453,7 @@
   padding: 0;
   border-radius: 6px;
   cursor: pointer;
-  /* Its center is 16px from the item's right edge, in line with the select chevrons */
+  /* Its center is 16px from the item's right edge, in line with the dropdowns' chevrons */
   margin-right: 2px;
   /* A line like the title's, on the same baseline: the dots sit half the cap height above it */
   font: inherit;
@@ -567,7 +561,7 @@
 /* Easier to hit with a finger */
 @media (pointer: coarse) {
   .navLink,
-  .modelSelect.rowSelect { height: 38px; }
+  .pickerTrigger { height: 38px; }
   .conversationMainBtn { padding-block: 10px; }
   .kebabBtn { height: 36px; }
 }

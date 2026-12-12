@@ -21,9 +21,11 @@
   --surface: #0b1220;
   --surface-hover: #0e1628;
 
-  /* The side bars have no outlines: fills set apart what can be clicked there. They
-     lie over --panel: a field, a row under the pointer, and the selected row */
+  /* The side bars and the pages beside the chat have no outlines: fills set apart what can
+     be clicked there: a field, a row under the pointer, and the selected row */
   --field: rgba(148, 178, 230, 0.07);
+  /* --field over --bg, for a native select: Firefox opens a white list on one that is see-through */
+  --field-solid: #151a23;
   --row-hover: rgba(148, 178, 230, 0.06);
   --row-active: rgba(148, 178, 230, 0.13);
   --text-soft: #c3cdda;

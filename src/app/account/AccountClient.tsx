@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
+import { LogOutIcon, UserIcon } from "@/components/icons";
+import form from "@/components/Form.module.css";
 import { useConversationList } from "@/hooks/useConversationList";
 import { DEFAULT_SELECTION } from "@/lib/selection";
 import type { ProviderSettings } from "@/lib/providers";
@@ -51,17 +53,20 @@ export default function AccountClient({
       }}
     >
       <div className={`${chatStyles.chatArea} ${styles.accountArea}`}>
-        <header className={styles.header}>
-          <div className={styles.headerText}>
-            <h1 className={styles.title}>Account</h1>
-            <p className={styles.subtitle}>
+        <header className={styles.row}>
+          <h1 className={styles.rowName}>
+            <UserIcon />
+            Account
+          </h1>
+          <div className={styles.inline}>
+            <span className={styles.email} title={memberSince ? `Member since ${memberSince}` : undefined}>
               {user.email}
-              {memberSince && <> · Member since {memberSince}</>}
-            </p>
+            </span>
+            <button type="button" className={form.button} onClick={logOut} disabled={loggingOut}>
+              <LogOutIcon />
+              {loggingOut ? "Logging out..." : "Log out"}
+            </button>
           </div>
-          <button type="button" className={styles.secondaryBtn} onClick={logOut} disabled={loggingOut}>
-            {loggingOut ? "Logging out..." : "Log out"}
-          </button>
         </header>
 
         <ProvidersCard initialSettings={initialProviderSettings} />

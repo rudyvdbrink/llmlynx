@@ -3,21 +3,23 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
-import { CheckIcon } from "@/components/icons";
-import sidebarStyles from "@/components/sidebar/Sidebar.module.css";
+import { CheckIcon, PencilIcon, SkillsIcon, SlashIcon, TrashIcon } from "@/components/icons";
+import form from "@/components/Form.module.css";
+import ModelPicker from "@/components/sidebar/ModelPicker";
 import { useConversationList } from "@/hooks/useConversationList";
 import { DEFAULT_SELECTION } from "@/lib/selection";
 import { MAX_SKILL_BODY, MAX_SKILL_COMMAND, MAX_SKILL_DESCRIPTION, MAX_SKILL_NAME } from "@/lib/skills";
 import type { SessionUser, SkillDetail, SkillSummary } from "@/lib/types";
 import chatStyles from "../chat/Chat.module.css";
 import styles from "../agents/Agents.module.css";
-import skillStyles from "./Skills.module.css";
 
 // How long the check mark stays after saving
 const SAVED_MS = 1500;
 
 // In the skill picker: a new skill rather than one of the user's
 const NEW_SKILL = "";
+// With more skills than this, the picker can be searched
+const SEARCH_FROM = 8;
 
 /** Sends a skill to the API. Returns what it answers; throws with what went wrong. */
 async function changeSkill(url: string, method: "POST" | "PATCH" | "DELETE", body?: object) {
@@ -59,6 +61,7 @@ export default function SkillsClient({
   const openInChat = (id: string) => router.push(`/chat?conversation=${encodeURIComponent(id)}`);
 
   const [skills, setSkills] = useState(initialSkills);
+  const [pickerOpen, setPickerOpen] = useState(false);
   // Set while editing a saved skill; null while writing a new one
   const [skillId, setSkillId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -109,7 +112,7 @@ export default function SkillsClient({
     setError(null);
     setSaved(false);
     if (!name.trim()) return setError("Please enter a name.");
-    if (!body.trim()) return setError("Please write the skill's text.");
+    if (!body.trim()) return setError("Please write the instructions.");
     setSaving(true);
     try {
       const fields = { name, command, description, body };
@@ -161,45 +164,44 @@ export default function SkillsClient({
     >
       <div className={`${chatStyles.chatArea} ${styles.agentsArea}`}>
         <section className={styles.headerRow}>
-          <div className={styles.fieldGroup}>
-            <h2 className={styles.sectionTitle}>Skill</h2>
-            <select
-              className={`${sidebarStyles.modelSelect} ${styles.headerControl}`}
-              aria-label="Skill"
-              value={skillId ?? NEW_SKILL}
-              onChange={(e) => onPick(e.target.value)}
-              disabled={saving}
-            >
-              <option value={NEW_SKILL}>New skill</option>
-              {skills.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <ModelPicker
+            look="field"
+            icon={<SkillsIcon />}
+            label="Skill"
+            items={[
+              { value: NEW_SKILL, label: "New skill" },
+              ...skills.map((s) => ({ value: s.id, label: s.name, detail: s.command ? `/${s.command}` : undefined })),
+            ]}
+            value={skillId ?? NEW_SKILL}
+            valueLabel={skills.find((s) => s.id === skillId)?.name ?? "New skill"}
+            open={pickerOpen}
+            onOpenChange={setPickerOpen}
+            onPick={onPick}
+            searchPlaceholder={skills.length > SEARCH_FROM ? "Search skills…" : undefined}
+            disabled={saving}
+          />
 
-          <div className={styles.fieldGroup}>
-            <h2 className={styles.sectionTitle}>Name</h2>
+          <span className={form.withIcon} title="Name">
+            <PencilIcon />
             <input
-              className={`${styles.textInput} ${styles.headerControl}`}
+              className={form.input}
               type="text"
               aria-label="Name"
-              placeholder="e.g. Code review"
+              placeholder="Name"
               value={name}
               maxLength={MAX_SKILL_NAME}
               onChange={(e) => setName(e.target.value)}
               disabled={saving}
             />
-          </div>
+          </span>
 
-          <div className={styles.fieldGroup}>
-            <h2 className={styles.sectionTitle}>Slash command</h2>
+          <span className={form.withIcon} title="Slash command">
+            <SlashIcon />
             <input
-              className={`${styles.textInput} ${styles.headerControl} ${skillStyles.command}`}
+              className={`${form.input} ${form.mono}`}
               type="text"
               aria-label="Slash command"
-              placeholder="Optional, e.g. review"
+              placeholder="Slash command (optional)"
               value={command}
               maxLength={MAX_SKILL_COMMAND + 1}
               onChange={(e) => setCommand(e.target.value)}
@@ -208,7 +210,7 @@ export default function SkillsClient({
               spellCheck={false}
               disabled={saving}
             />
-          </div>
+          </span>
 
           <div className={styles.actionsBlock}>
             {saved && (
@@ -219,17 +221,18 @@ export default function SkillsClient({
             {editing && (
               <button
                 type="button"
-                className={`${styles.dangerBtn} ${styles.headerControl}`}
+                className={`${form.button} ${form.quiet} ${form.danger} ${form.icon}`}
                 onClick={onDelete}
                 disabled={saving}
                 title="Delete this skill"
+                aria-label="Delete this skill"
               >
-                Delete
+                <TrashIcon />
               </button>
             )}
             <button
               type="button"
-              className={`${styles.primaryBtn} ${styles.headerControl}`}
+              className={`${form.button} ${form.primary}`}
               onClick={onSave}
               disabled={saving}
               title={editing ? "Update this skill" : "Create a new skill"}
@@ -244,11 +247,14 @@ export default function SkillsClient({
         </p>
 
         <section className={styles.section}>
-          <h2 className={styles.sectionTitle}>Description</h2>
+          <label className={form.label} htmlFor="skill-description">
+            Description
+          </label>
           <textarea
-            className={`${styles.promptArea} ${skillStyles.description}`}
+            id="skill-description"
+            className={form.textarea}
             rows={3}
-            placeholder="What this skill is for. Agents that have it get this in their system prompt, to know when to load it."
+            placeholder="When should an agent use this skill?"
             value={description}
             maxLength={MAX_SKILL_DESCRIPTION}
             onChange={(e) => setDescription(e.target.value)}
@@ -257,11 +263,14 @@ export default function SkillsClient({
         </section>
 
         <section className={styles.section}>
-          <h2 className={styles.sectionTitle}>Skill text</h2>
+          <label className={form.label} htmlFor="skill-text">
+            Instructions
+          </label>
           <textarea
-            className={`${styles.promptArea} ${skillStyles.body}`}
+            id="skill-text"
+            className={form.textarea}
             rows={16}
-            placeholder="The instructions the agent follows when it loads this skill, or when a message has its command in it."
+            placeholder="What should the agent do?"
             value={body}
             maxLength={MAX_SKILL_BODY}
             onChange={(e) => setBody(e.target.value)}

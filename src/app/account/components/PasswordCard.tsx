@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { LockIcon } from "@/components/icons";
+import form from "@/components/Form.module.css";
 import styles from "../Account.module.css";
 import StatusLine, { type Status } from "./StatusLine";
 import { MIN_PASSWORD_LENGTH } from "@/lib/authRules";
@@ -45,67 +47,54 @@ export default function PasswordCard() {
   }
 
   return (
-    <section className={styles.card} aria-labelledby="password-title">
-      <h2 id="password-title" className={styles.sectionTitle}>
-        Change password
+    <section className={styles.row} aria-labelledby="password-title">
+      <h2 id="password-title" className={styles.rowName}>
+        <LockIcon />
+        Password
       </h2>
-      <form className={styles.form} onSubmit={submit} noValidate>
-        <div className={styles.field}>
-          <label htmlFor="current-password" className={styles.label}>
-            Current password
-          </label>
-          <input
-            id="current-password"
-            className={styles.input}
-            type="password"
-            autoComplete="current-password"
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
-            disabled={busy}
-          />
-        </div>
-        <div className={styles.field}>
-          <label htmlFor="new-password" className={styles.label}>
-            New password
-          </label>
-          <input
-            id="new-password"
-            className={styles.input}
-            type="password"
-            autoComplete="new-password"
-            minLength={MIN_PASSWORD_LENGTH}
-            placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
-            value={pw}
-            onChange={(e) => setPw(e.target.value)}
-            disabled={busy}
-          />
-        </div>
-        <div className={styles.field}>
-          <label htmlFor="confirm-password" className={styles.label}>
-            Confirm new password
-          </label>
-          <input
-            id="confirm-password"
-            className={styles.input}
-            type="password"
-            autoComplete="new-password"
-            placeholder="Repeat new password"
-            value={pw2}
-            onChange={(e) => setPw2(e.target.value)}
-            disabled={busy}
-          />
-        </div>
+      <form className={styles.fields} onSubmit={submit} noValidate>
+        <input
+          className={form.input}
+          type="password"
+          autoComplete="current-password"
+          aria-label="Current password"
+          placeholder="Current password"
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+          disabled={busy}
+        />
+        <input
+          className={form.input}
+          type="password"
+          autoComplete="new-password"
+          minLength={MIN_PASSWORD_LENGTH}
+          aria-label="New password"
+          placeholder={`New password, at least ${MIN_PASSWORD_LENGTH} characters`}
+          value={pw}
+          onChange={(e) => setPw(e.target.value)}
+          disabled={busy}
+        />
+        <input
+          className={form.input}
+          type="password"
+          autoComplete="new-password"
+          aria-label="Repeat the new password"
+          placeholder="Repeat the new password"
+          value={pw2}
+          onChange={(e) => setPw2(e.target.value)}
+          disabled={busy}
+        />
         <div className={styles.formActions}>
           <button
             type="submit"
-            className={styles.primaryBtn}
+            className={form.button}
             disabled={busy || !current || pw.length < MIN_PASSWORD_LENGTH || pw2.length < MIN_PASSWORD_LENGTH}
           >
             {busy ? "Changing..." : "Change password"}
           </button>
         </div>
+        <StatusLine status={status} />
       </form>
-      <StatusLine status={status} />
     </section>
   );
 }

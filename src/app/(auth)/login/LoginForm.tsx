@@ -38,7 +38,6 @@ export default function LoginForm() {
   return (
     <section className={styles.card} aria-label="Log in">
       <h1 className={styles.title}>Welcome back</h1>
-      <p className={styles.subtitle}>Enter your credentials to continue.</p>
 
       <form className={styles.form} onSubmit={submit} noValidate>
         <div className={styles.fieldGroup}>

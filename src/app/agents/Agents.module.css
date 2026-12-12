@@ -1,16 +1,14 @@
+/* The agents and skills pages. Their inputs and buttons come from components/Form.module.css. */
+
 /* Two by two: name and provider, then the base model and the buttons */
 .headerRow {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  align-items: end;
+  gap: 8px;
 }
 
 @media (max-width: 840px) {
-  .headerRow {
-    grid-template-columns: minmax(0, 1fr);
-    align-items: stretch;
-  }
+  .headerRow { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* A notice takes two lines on a phone: see .modelNotice */
@@ -20,15 +18,9 @@
   }
 }
 
-/* One height and text size for every control in the header */
-.headerRow .headerControl {
-  height: 38px;
-  font-size: 14px;
-}
-
 /* A line under the model picker for what the user should know about the model */
 .modelNotice {
-  margin: 6px 0 0;
+  margin: 0;
   min-height: 18px;
   font-size: 13px;
   line-height: 18px;
@@ -38,41 +30,11 @@
   color: #f87171;
 }
 
-.fieldGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .section {
-  margin-top: 16px;
+  margin-bottom: 8px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-
-.sectionTitle {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.textInput, .select {
-  width: 100%;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 14px;
-  outline: none;
-}
-.textInput:focus, .select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  gap: 8px;
 }
 
 .actionsBlock {
@@ -80,59 +42,17 @@
   align-items: center;
   gap: 8px;
   justify-content: flex-end;
-  align-self: end;
 }
 /* Green, like the copy button's check mark */
 .savedMark {
   display: inline-flex;
   color: #22c55e;
 }
-.primaryBtn, .secondaryBtn, .closeBtn, .resetBtn, .dangerBtn {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  padding: 8px 12px;
-  font-size: 14px;
-  cursor: pointer;
-}
-.primaryBtn {
-  background: #1d2a44;
-  border-color: var(--border);
-}
-.primaryBtn:hover { background: #223152; }
-.secondaryBtn:hover { background: var(--surface-hover); }
-.resetBtn {
-  background: #1f2937;
-}
-.resetBtn:hover { background: #273244; }
-.dangerBtn {
-  color: #f87171;
-}
-.dangerBtn:hover { background: #2a0f14; }
-
-.promptArea {
-  width: 100%;
-  min-height: 180px;
-  resize: vertical;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px;
-  font-size: 14px;
-  outline: none;
-}
-.promptArea:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-
 /* Options grid: two columns */
 .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px 48px;
+  gap: 16px 48px;
 }
 
 @media (max-width: 900px) {
@@ -145,8 +65,7 @@
 .optionRow {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-block: 4px;
+  gap: 4px;
 }
 
 /* Always as high as with the "Default" button, so that it does not move the row */
@@ -156,11 +75,6 @@
   justify-content: space-between;
   gap: 8px;
   min-height: 20px;
-}
-
-.optionLabel {
-  font-size: 14px;
-  color: var(--muted);
 }
 
 .optionReset {
@@ -180,23 +94,11 @@
   text-decoration: underline;
 }
 
-.stopInput {
-  width: 100%;
-  resize: none;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 8px;
-  font-family: inherit;
-  font-size: 14px;
-}
-
 /* Controls row: slider/select left, number on the right */
 .optionControls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px; /* wide, consistent slider track + compact number */
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) 96px; /* wide, consistent slider track + compact number */
+  gap: 14px;
   align-items: center;
 }
 
@@ -211,57 +113,61 @@
   height: 0;
 }
 
-/* Sliders: full width of their track so all appear identical */
-.optionControls input[type="range"] {
-  width: 100%;
-  accent-color: var(--accent);
-}
-
-/* Numeric boxes: fixed width, consistent across rows */
-.optionControls input[type="number"] {
-  width: 100%;
-  max-width: 110px;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 8px;
-  font-size: 14px;
-}
-
-/* Random number seed: fill the numeric sub-column entirely (no local max cap) */
-.seedNumber {
-  max-width: 100%;
-}
-
-/* Dropdowns: fill available width; no overlap into numeric column */
-.optionControls input[type="text"],
-.inlineSelect {
-  width: 100%;
-  max-width: 100%;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 8px;
-  font-size: 14px;
-}
-
-/* Tools: a checkbox per tool, with what it does */
+/* Tools and secrets: a line with a checkbox for each (CheckRow.tsx) */
 .toolList {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 48px;
+  gap: 2px 24px;
 }
 @media (max-width: 900px) {
-  .toolList {
-    grid-template-columns: 1fr;
-  }
-  /* Select all is the first row of its own; in one column it needs no empty neighbour */
-  .toolListSpacer {
-    display: none;
-  }
+  .toolList { grid-template-columns: minmax(0, 1fr); }
 }
+/* Select all, and the help button at the other end */
+.toolListHead {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--text-soft);
+  font-size: 14px;
+  cursor: pointer;
+}
+.checkRow:hover { background: var(--row-hover); color: var(--text); }
+.checkRow:has(input:checked) { color: var(--text); }
+.checkRow svg { flex: none; color: var(--muted); }
+.checkRowOff { cursor: default; }
+.checkRowOff .checkRowLabel,
+.checkRowOff svg { opacity: 0.55; }
+.checkRowLabel { flex: none; max-width: 100%; overflow-wrap: anywhere; }
+.checkRowDetail,
+.checkRowReason {
+  min-width: 0;
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 15px;
+  text-align: right;
+  color: var(--muted);
+}
+.checkRowDetail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* On two lines where it has to be, which fit in the row */
+.checkRowReason { color: #e0a458; }
+@media (pointer: coarse) {
+  .checkRow { min-height: 40px; }
+}
+
 /* The previous model's answer, until the new model's arrives. The delay keeps
    a quick answer from making the page flicker. */
 .toolList,
@@ -274,63 +180,9 @@
   opacity: 0.45;
   transition-delay: 0.12s;
 }
-.toolOption {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  cursor: pointer;
-}
-.toolOption input[type="checkbox"] {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin: 2px 0 0;
-  accent-color: var(--accent);
-  cursor: inherit;
-}
-.toolOptionUnavailable {
-  cursor: default;
-}
-.toolOptionUnavailable .toolOptionLabel {
-  opacity: 0.55;
-}
-.toolOptionUnavailable .toolOptionHelp {
-  visibility: hidden;
-}
-/* The help text and the reason share one cell, as high as the help text */
-.toolOptionDetail {
-  display: grid;
-}
-.toolOptionDetail > * {
-  grid-area: 1 / 1;
-}
-.toolOptionText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.toolOptionLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  color: var(--text);
-}
-.toolOptionIcon {
-  flex: none;
-  color: var(--muted);
-}
-.toolOptionHelp,
-.toolOptionReason {
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--muted);
-}
-.toolOptionReason {
-  color: #e0a458;
-}
 /* The max tool calls slider, greyed out while no tool is checked */
+.toolList + .grid,
+.toolList ~ .toolHint { padding-inline: 12px; }
 .toolLimitOff {
   opacity: 0.45;
 }
@@ -338,22 +190,13 @@
   cursor: default;
 }
 
-/* Secrets: handles in the code font; without any, where to add them */
-.secretHandle {
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
-}
-.secretsEmpty {
+/* Without any skills or secrets yet */
+.emptyNote {
   margin: 0;
+  padding: 0 12px;
   font-size: 13px;
   line-height: 1.45;
   color: var(--muted);
-}
-.secretsEmpty a {
-  color: var(--accent);
-}
-.secretsEmpty a:hover {
-  color: var(--accent-hover);
 }
 
 /* Skills (SkillChips.tsx): a box of chips for those the agent has, and one for the others */
@@ -361,6 +204,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 24px;
+  padding-inline: 12px;
 }
 @media (max-width: 900px) {
   .skillZones {
@@ -379,11 +223,7 @@
   column-gap: 12px;
   margin-bottom: 8px;
 }
-.skillZoneHead .optionGroupTitle,
-.skillZoneHead .toolOptionReason {
-  margin: 0;
-  line-height: 18px;
-}
+.skillZoneHead > * { line-height: 18px; }
 /* As high as with a row of chips when it has none */
 .skillZoneBox {
   flex: 1;
@@ -393,8 +233,9 @@
   gap: 8px;
   min-height: 58px;
   padding: 10px;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 10px;
+  background: var(--row-hover);
   transition: background 0.12s ease, border-color 0.12s ease;
 }
 /* Where the chip being dragged can go, and when it is over it */
@@ -423,18 +264,18 @@
   gap: 5px;
   max-width: 100%;
   min-height: 36px;
-  padding: 7px 15px;
-  border: 1px solid var(--border);
+  padding: 8px 16px;
+  border: none;
   border-radius: 18px;
-  background: var(--surface);
-  color: var(--muted);
+  background: var(--row-active);
+  color: var(--text-soft);
   font-family: inherit;
   font-size: 14px;
   line-height: 20px;
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  transition: background 0.12s ease, color 0.12s ease;
   /* Holding a finger on it shows its card, not the browser's own menu */
   touch-action: manipulation;
   -webkit-user-select: none;
@@ -447,8 +288,7 @@
 }
 .skillChipOn {
   padding-right: 8px;
-  background: #1d2f55;
-  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  background: #23375f;
   color: #fff;
 }
 /* The cross of a selected chip, like the one of a command in the composer */
@@ -468,11 +308,11 @@
 }
 @media (hover: hover) {
   .skillChip:not([aria-disabled="true"]):hover {
-    background: var(--surface-hover);
+    background: rgba(148, 178, 230, 0.2);
     color: var(--text);
   }
   .skillChipOn:not([aria-disabled="true"]):hover {
-    background: #243a68;
+    background: #2b4373;
     color: #fff;
   }
   .skillChipOn:not([aria-disabled="true"]) .skillChipRemove:hover {
@@ -487,7 +327,7 @@
 .skillGhost {
   position: fixed;
   z-index: 1000;
-  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  background: #23375f;
   color: var(--text);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   pointer-events: none;
@@ -503,7 +343,7 @@
   margin: 0;
   padding: 12px;
   overflow: visible;
-  background: var(--panel);
+  background: var(--raised);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -528,7 +368,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-top: 10px;
+  margin: 4px -6px -6px 0;
 }
 .skillCardCommand,
 .skillCardNone {
@@ -541,22 +381,6 @@
   color: var(--link);
   overflow-wrap: anywhere;
 }
-.skillCardEdit {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  font-size: 13px;
-  text-decoration: none;
-}
-
-/* The button to the skills page is a link */
-.linkBtn {
-  display: inline-block;
-  text-decoration: none;
-}
-
 .toolHint,
 .optionHint {
   margin: 0;
@@ -564,55 +388,38 @@
   color: #e0a458;
 }
 
-/* Tools, secrets and generation options: each behind a button across the column that opens it (Collapsible.tsx) */
-.optionsSection {
-  margin-top: 20px;
-}
-.optionsBar {
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
-}
+/* Tools, skills, secrets and generation options: each behind a line across the column that opens it (Collapsible.tsx) */
+.optionsSection { margin-top: -10px; /* 2px under the one above: the column has a gap of 12px */ }
+.section + .optionsSection { margin-top: 0; }
 .optionsToggle {
-  flex: 1;
-  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  background: none;
+  border: none;
   border-radius: 8px;
-  color: var(--text);
+  color: var(--text-soft);
   font-family: inherit;
+  font-size: 14px;
   text-align: left;
   cursor: pointer;
 }
-.optionsToggle:hover {
-  background: var(--surface-hover);
-}
+.optionsToggle:hover { background: var(--row-hover); color: var(--text); }
+.optionsToggle[aria-expanded="true"] { background: var(--row-active); color: var(--text); }
 .optionsToggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
+.optionsToggle > svg { flex: none; color: var(--muted); }
+/* At the end of the line, and down while it is open */
 .optionsChevron {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--muted);
+  margin-left: auto;
   transition: transform 0.2s ease;
 }
-.optionsChevronOpen {
-  transform: rotate(90deg);
-}
-.optionsTitle {
-  flex: none;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
+.optionsToggle[aria-expanded="true"] .optionsChevron { transform: rotate(90deg); }
 
 /* Eases to the height of what is inside (set in OptionsPanel.tsx) */
 .optionsCollapse {
@@ -621,7 +428,7 @@
 }
 .optionsContent {
   position: relative;
-  padding: 16px 2px 2px;
+  padding: 12px 0 24px;
 }
 
 /* Takes no room, so the dimmed options stay where they are */
@@ -642,8 +449,7 @@
   height: 32px;
   max-width: 100%;
   padding: 0 12px;
-  background: var(--panel);
-  border: 1px solid var(--border);
+  background: var(--raised);
   border-radius: 999px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   font-size: 13px;
@@ -673,6 +479,8 @@
 .optionsFadeIn {
   animation: fadeIn 0.2s ease;
 }
+/* In line with the icons of the lines that open the options */
+.optionsFadeIn { padding-inline: 12px; }
 .optionsNote {
   margin: 0 0 12px;
   font-size: 13px;
@@ -684,18 +492,18 @@
 }
 .optionGroupTitle {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text);
 }
 /* Help on the left, Reset to defaults on the right */
 .optionsFooter {
-  margin-top: 16px;
+  margin-top: 12px;
   display: flex;
   justify-content: space-between;
   gap: 8px;
 }
-/* What a dropdown holds, one part under the other */
+/* What such a line opens, one part under the other */
 .collapsibleStack {
   display: flex;
   flex-direction: column;
@@ -724,29 +532,35 @@
   }
 }
 
-/* Help dialog */
+/* Help dialog (HelpDialog.tsx) */
 .helpDialog {
-  border: 1px solid var(--border);
+  border: none;
   border-radius: 12px;
   padding: 0;
-  background: var(--panel);
+  background: var(--raised);
   color: var(--text);
   max-width: 640px;
   width: calc(100% - 24px);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
 }
-.helpContent {
-  display: flex;
-  flex-direction: column;
-}
+.helpDialog::backdrop { background: rgba(2, 6, 23, 0.55); }
+.helpBody { padding: 8px 20px 20px; }
+/* Stays in view while the text scrolls */
 .helpHeader {
+  position: sticky;
+  top: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  margin-right: -10px;
+  padding-block: 8px;
+  background: var(--raised);
 }
-.helpBody {
-  padding: 12px;
+.helpHeader h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
 }
 .helpText {
   margin: 0;
@@ -755,39 +569,22 @@
   color: var(--muted);
 }
 .helpGroup {
-  margin: 18px 0 6px;
-  font-size: 13px;
+  margin: 20px 0 0;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
+.helpGroup + .helpText { margin-top: 6px; }
 .helpGap {
   height: 8px;
 }
-.helpList {
-  margin: 0;
-}
-.helpList dt:first-child {
-  margin-top: 0;
-}
+.helpList { margin: 0; }
 .helpList dt {
+  margin-top: 12px;
   font-size: 14px;
-  font-weight: 600;
-  margin-top: 10px;
 }
 .helpList dd {
-  margin: 4px 0 0 0;
-  font-size: 14px;
+  margin: 2px 0 0;
+  font-size: 13px;
   line-height: 1.45;
   color: var(--muted);
 }
-.closeBtn {
-  background: transparent;
-  border-color: transparent;
-  font-size: 20px;
-  line-height: 1;
-  padding: 2px 6px;
-  cursor: pointer;
-}
-.closeBtn:hover { background: var(--surface-hover); }

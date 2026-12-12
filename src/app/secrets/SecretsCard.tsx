@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { KeyIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/icons";
+import form from "@/components/Form.module.css";
 import styles from "../account/Account.module.css";
 import StatusLine, { type Status } from "../account/components/StatusLine";
 import type { SecretSummary } from "@/lib/types";
@@ -20,7 +22,6 @@ async function changeSecrets(url: string, method: "POST" | "PATCH" | "DELETE", b
 
 /** The fields of a secret: its handle, what it is for, and its value (on an edit, empty keeps the stored one). */
 function SecretFields({
-  id,
   handle,
   description,
   value,
@@ -30,7 +31,6 @@ function SecretFields({
   onDescription,
   onValue,
 }: {
-  id: string;
   handle: string;
   description: string;
   value: string;
@@ -42,53 +42,39 @@ function SecretFields({
 }) {
   return (
     <>
-      <div className={styles.field}>
-        <label htmlFor={`${id}-handle`} className={styles.label}>
-          Handle
-        </label>
-        <input
-          id={`${id}-handle`}
-          className={`${styles.input} ${styles.secretHandle}`}
-          type="text"
-          placeholder="e.g. EMAIL_PASSWORD"
-          value={handle}
-          onChange={(e) => onHandle(e.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-          disabled={disabled}
-        />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor={`${id}-description`} className={styles.label}>
-          What it is for
-        </label>
-        <textarea
-          id={`${id}-description`}
-          className={`${styles.input} ${styles.textarea}`}
-          rows={2}
-          placeholder="e.g. The password to log in to example.com"
-          value={description}
-          onChange={(e) => onDescription(e.target.value)}
-          disabled={disabled}
-        />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor={`${id}-value`} className={styles.label}>
-          {editing ? "New secret" : "Secret"}
-        </label>
-        <input
-          id={`${id}-value`}
-          className={styles.input}
-          type="password"
-          placeholder={editing ? "Leave empty to keep the saved one" : "The value agents fill in"}
-          value={value}
-          onChange={(e) => onValue(e.target.value)}
-          // Not the user's own password: browsers must not fill it in or offer to save it
-          autoComplete="new-password"
-          spellCheck={false}
-          disabled={disabled}
-        />
-      </div>
+      <input
+        className={`${form.input} ${form.mono}`}
+        type="text"
+        aria-label="Handle"
+        title="The name agents use for it"
+        placeholder="Handle, e.g. EMAIL_PASSWORD"
+        value={handle}
+        onChange={(e) => onHandle(e.target.value)}
+        autoComplete="off"
+        spellCheck={false}
+        disabled={disabled}
+      />
+      <textarea
+        className={form.textarea}
+        rows={2}
+        aria-label="What it is for"
+        placeholder="What it is for, e.g. the password of example.com"
+        value={description}
+        onChange={(e) => onDescription(e.target.value)}
+        disabled={disabled}
+      />
+      <input
+        className={form.input}
+        type="password"
+        aria-label={editing ? "New secret" : "Secret"}
+        placeholder={editing ? "New secret, or leave empty to keep the saved one" : "Secret"}
+        value={value}
+        onChange={(e) => onValue(e.target.value)}
+        // Not the user's own password: browsers must not fill it in or offer to save it
+        autoComplete="new-password"
+        spellCheck={false}
+        disabled={disabled}
+      />
     </>
   );
 }
@@ -97,6 +83,8 @@ export default function SecretsCard({ initialSecrets }: { initialSecrets: Secret
   const [secrets, setSecrets] = useState(initialSecrets);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
+  // Whether that is about the secret being edited: then it shows there, not at the new secret
+  const [statusOfEdit, setStatusOfEdit] = useState(false);
   // The new secret's fields
   const [handle, setHandle] = useState("");
   const [description, setDescription] = useState("");
@@ -107,9 +95,10 @@ export default function SecretsCard({ initialSecrets }: { initialSecrets: Secret
   );
 
   /** Runs a change with a busy flag; the status line says how it went. Returns whether it worked. */
-  async function run(change: () => Promise<SecretSummary[]>, done: string) {
+  async function run(change: () => Promise<SecretSummary[]>, done: string, ofEdit = false) {
     setBusy(true);
     setStatus(null);
+    setStatusOfEdit(ofEdit);
     try {
       setSecrets(await change());
       setStatus({ kind: "success", msg: done });
@@ -142,6 +131,7 @@ export default function SecretsCard({ initialSecrets }: { initialSecrets: Secret
     const saved = await run(
       () => changeSecrets(`/api/secrets/${id}`, "PATCH", { ...fields, ...(newValue ? { value: newValue } : {}) }),
       "Secret saved.",
+      true,
     );
     if (saved) setEditing(null);
   }
@@ -154,68 +144,14 @@ export default function SecretsCard({ initialSecrets }: { initialSecrets: Secret
   }
 
   return (
-    <section className={styles.card} aria-labelledby="secrets-title">
-      <p className={styles.help}>
-        Values your agents can fill into web pages without ever seeing them, such as logins. Wherever one would show to
-        a model or in a chat, it reads <code>[secret:HANDLE]</code>. Secrets are stored encrypted and are not shown
-        again after saving. Choose which agents may use each on the agents page.
-      </p>
-
-      {secrets.map((secret) =>
-        editing?.id === secret.id ? (
-          <div key={secret.id} className={styles.provider}>
-            <form className={styles.form} onSubmit={saveEdit}>
-              <SecretFields
-                id={`secret-${secret.id}`}
-                handle={editing.handle}
-                description={editing.description}
-                value={editing.value}
-                editing
-                disabled={busy}
-                onHandle={(v) => setEditing({ ...editing, handle: v })}
-                onDescription={(v) => setEditing({ ...editing, description: v })}
-                onValue={(v) => setEditing({ ...editing, value: v })}
-              />
-              <div className={styles.formActions}>
-                <button type="submit" className={styles.primaryBtn} disabled={busy || !editing.handle.trim()}>
-                  Save
-                </button>
-                <button type="button" className={styles.secondaryBtn} onClick={() => setEditing(null)} disabled={busy}>
-                  Cancel
-                </button>
-              </div>
-            </form>
-          </div>
-        ) : (
-          <div key={secret.id} className={styles.provider}>
-            <div className={styles.providerHeader}>
-              <h3 className={`${styles.providerName} ${styles.secretHandle}`}>{secret.handle}</h3>
-              <div className={styles.formActions}>
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  onClick={() =>
-                    setEditing({ id: secret.id, handle: secret.handle, description: secret.description, value: "" })
-                  }
-                  disabled={busy}
-                >
-                  Edit
-                </button>
-                <button type="button" className={styles.secondaryBtn} onClick={() => remove(secret)} disabled={busy}>
-                  Remove
-                </button>
-              </div>
-            </div>
-            <p className={styles.help}>{secret.description || "No description."}</p>
-          </div>
-        ),
-      )}
-
-      <div className={styles.provider}>
-        <h3 className={styles.providerName}>Add a secret</h3>
-        <form className={styles.form} onSubmit={add}>
+    <>
+      <form className={styles.row} onSubmit={add}>
+        <h2 className={styles.rowName}>
+          <PlusIcon />
+          New secret
+        </h2>
+        <div className={styles.fields}>
           <SecretFields
-            id="new-secret"
             handle={handle}
             description={description}
             value={value}
@@ -225,14 +161,87 @@ export default function SecretsCard({ initialSecrets }: { initialSecrets: Secret
             onDescription={setDescription}
             onValue={setValue}
           />
+          {/* The result shows beside the button, so that it does not move the list below */}
           <div className={styles.formActions}>
-            <button type="submit" className={styles.primaryBtn} disabled={busy || !handle.trim() || !value}>
+            <StatusLine status={editing && statusOfEdit ? null : status} />
+            <button type="submit" className={`${form.button} ${form.primary}`} disabled={busy || !handle.trim() || !value}>
               Save secret
             </button>
           </div>
-        </form>
-      </div>
-      <StatusLine status={status} />
-    </section>
+        </div>
+      </form>
+
+      {secrets.length > 0 && (
+        <section aria-label="Saved secrets">
+          {secrets.map((secret) =>
+            editing?.id === secret.id ? (
+              <form key={secret.id} className={styles.row} onSubmit={saveEdit}>
+                <h2 className={styles.rowName}>
+                  <PencilIcon />
+                  Edit secret
+                </h2>
+                <div className={styles.fields}>
+                  <SecretFields
+                    handle={editing.handle}
+                    description={editing.description}
+                    value={editing.value}
+                    editing
+                    disabled={busy}
+                    onHandle={(v) => setEditing({ ...editing, handle: v })}
+                    onDescription={(v) => setEditing({ ...editing, description: v })}
+                    onValue={(v) => setEditing({ ...editing, value: v })}
+                  />
+                  <div className={styles.formActions}>
+                    <StatusLine status={statusOfEdit ? status : null} />
+                    <button
+                      type="button"
+                      className={`${form.button} ${form.quiet}`}
+                      onClick={() => setEditing(null)}
+                      disabled={busy}
+                    >
+                      Cancel
+                    </button>
+                    <button type="submit" className={form.button} disabled={busy || !editing.handle.trim()}>
+                      Save
+                    </button>
+                  </div>
+                </div>
+              </form>
+            ) : (
+              <div key={secret.id} className={styles.secret}>
+                <KeyIcon />
+                <div className={styles.secretText}>
+                  <h2 className={styles.secretHandle}>{secret.handle}</h2>
+                  {secret.description && <p className={styles.help}>{secret.description}</p>}
+                </div>
+                <button
+                  type="button"
+                  className={`${form.button} ${form.quiet} ${form.icon}`}
+                  onClick={() => {
+                    setStatus(null);
+                    setEditing({ id: secret.id, handle: secret.handle, description: secret.description, value: "" });
+                  }}
+                  disabled={busy}
+                  title="Edit"
+                  aria-label={`Edit ${secret.handle}`}
+                >
+                  <PencilIcon />
+                </button>
+                <button
+                  type="button"
+                  className={`${form.button} ${form.quiet} ${form.danger} ${form.icon}`}
+                  onClick={() => remove(secret)}
+                  disabled={busy}
+                  title="Remove"
+                  aria-label={`Remove ${secret.handle}`}
+                >
+                  <TrashIcon />
+                </button>
+              </div>
+            ),
+          )}
+        </section>
+      )}
+    </>
   );
 }

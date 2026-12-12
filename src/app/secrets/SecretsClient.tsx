@@ -39,11 +39,9 @@ export default function SecretsClient({
       }}
     >
       <div className={`${chatStyles.chatArea} ${styles.accountArea}`}>
-        <header className={styles.header}>
-          <h1 id="secrets-title" className={styles.title}>
-            Secrets
-          </h1>
-        </header>
+        <p className={styles.help}>
+          Your agents can fill these into web pages without ever seeing them. They are stored encrypted.
+        </p>
 
         <SecretsCard initialSecrets={initialSecrets} />
       </div>
