@@ -48,7 +48,6 @@ export default function SignupPage() {
   return (
     <section className={styles.card} aria-label="Create an account">
       <h1 className={styles.title}>Create your account</h1>
-      <p className={styles.subtitle}>Join and start chatting instantly.</p>
 
       <form className={styles.form} onSubmit={submit} noValidate>
         {!recoveryCode && (

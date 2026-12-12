@@ -2,12 +2,13 @@
 
 import { useEffect, useRef } from "react";
 import styles from "./Sidebar.module.css";
-import AccountSection from "./AccountSection";
+import SidebarNav from "./SidebarNav";
 import ModelSection from "./ModelSection";
 import ConversationsPanel from "./ConversationsPanel";
-import { RobotIcon, SpeechBubbleIcon } from "@/components/icons";
+import { ChevronLeftIcon } from "@/components/icons";
 import type { ConversationList } from "@/hooks/useConversationList";
 import type { SessionUser } from "@/lib/types";
+import { isSidebarOverlay } from "@/lib/viewport";
 
 export interface SidebarProps {
   collapsed: boolean;
@@ -25,13 +26,9 @@ export interface SidebarProps {
   onRenameConversation?: (id: string, newTitle: string) => Promise<void> | void;
   onDeleteConversation?: (id: string) => Promise<void> | void;
 
-  // Footer navigation button (e.g., to /agents or /chat)
-  footerNavLabel?: string;
-  footerNavHref?: string;
+  // Where the link to the agents page goes, when that is to one agent (the one the user came from)
+  agentsHref?: string;
 }
-
-/** Whether the footer links to the agents page: then it shows a robot, else a speech bubble (back to the chat). On small screens the banner has it (see AppShell.tsx). */
-export const linksToAgents = (href?: string) => href?.split("?")[0] === "/agents";
 
 export default function Sidebar({
   collapsed,
@@ -46,8 +43,7 @@ export default function Sidebar({
   onOpenConversation,
   onRenameConversation,
   onDeleteConversation,
-  footerNavLabel,
-  footerNavHref,
+  agentsHref,
 }: SidebarProps) {
   // Width of the conversation list's scrollbar, for .sidebarScrollArea
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
@@ -68,34 +64,18 @@ export default function Sidebar({
         aria-expanded={!collapsed}
         onClick={onToggle}
       >
-        <svg
-          className={styles.sidebarToggleIcon}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <polyline points="16 4 8 12 16 20" />
-        </svg>
+        <ChevronLeftIcon className={styles.sidebarToggleIcon} />
       </button>
 
-      <div className={styles.sidebarContent}>
-        <div className={styles.sidebarHeader}>
-          <AccountSection user={user} />
+      <div className={styles.sidebarContent} inert={collapsed}>
+        <SidebarNav
+          email={user.email}
+          agentsHref={agentsHref}
+          // Over the page, the sidebar makes way for it
+          onCurrent={() => isSidebarOverlay() && onToggle()}
+        />
 
-          <div className={styles.divider} role="separator" aria-orientation="horizontal" />
-
-          <ModelSection
-            model={model}
-            onChangeModel={onChangeModel}
-            disabled={modelDisabled}
-          />
-
-          <div className={styles.divider} role="separator" aria-orientation="horizontal" />
-        </div>
+        <ModelSection model={model} onChangeModel={onChangeModel} disabled={modelDisabled} />
 
         <div className={styles.sidebarScrollArea} ref={scrollAreaRef}>
           <ConversationsPanel
@@ -109,17 +89,6 @@ export default function Sidebar({
           />
         </div>
       </div>
-
-      {footerNavHref && footerNavLabel && (
-        <div className={styles.sidebarFooter}>
-          <a href={footerNavHref} className={styles.footerButton}>
-            <span className={styles.footerButtonIcon} aria-hidden="true">
-              {linksToAgents(footerNavHref) ? <RobotIcon /> : <SpeechBubbleIcon />}
-            </span>
-            <span className={styles.footerButtonLabel}>{footerNavLabel}</span>
-          </a>
-        </div>
-      )}
     </aside>
   );
 }

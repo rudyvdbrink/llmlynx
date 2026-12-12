@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { CheckIcon, CloudIcon, HouseIcon, ResetIcon, TrashIcon } from "@/components/icons";
+import form from "@/components/Form.module.css";
 import styles from "../Account.module.css";
 import StatusLine, { type Status } from "./StatusLine";
 import { notifyProvidersChanged } from "@/hooks/useModelCatalog";
@@ -69,14 +71,7 @@ export default function ProvidersCard({ initialSettings }: { initialSettings: Pr
   }
 
   return (
-    <section className={styles.card} aria-labelledby="providers-title">
-      <h2 id="providers-title" className={styles.sectionTitle}>
-        Model providers
-      </h2>
-      <p className={styles.help}>
-        Connect the providers whose models you want to chat with. API keys are stored encrypted and are not shown
-        again after saving.
-      </p>
+    <section className={styles.group} aria-label="Model providers">
       <OllamaSetting settings={settings.ollama} onSaved={onSaved} />
       <ApiKeySetting provider="openai" keyHint={settings.openai.keyHint} onSaved={onSaved} />
       <ApiKeySetting provider="openrouter" keyHint={settings.openrouter.keyHint} onSaved={onSaved} />
@@ -113,40 +108,44 @@ function OllamaSetting({
   }
 
   return (
-    <div className={styles.provider}>
-      <div className={styles.providerHeader}>
-        <h3 className={styles.providerName}>{PROVIDER_LABELS.ollama}</h3>
-        <span className={`${styles.badge} ${settings.custom ? styles.badgeOn : ""}`}>
-          {settings.custom ? "Own server" : "Default server"}
-        </span>
-      </div>
-      <p className={styles.help}>
-        Address of your Ollama server, for example <code>192.168.1.20</code> or <code>http://localhost:11434</code>.
-        {!settings.custom && <> Now using the default, {settings.baseUrl}.</>}
-      </p>
-      <form className={styles.inlineForm} onSubmit={save}>
-        <input
-          className={styles.input}
-          type="text"
-          inputMode="url"
-          aria-label="Ollama server address"
-          placeholder={settings.baseUrl}
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-          disabled={busy}
-        />
-        <button type="submit" className={styles.primaryBtn} disabled={busy || !address.trim()}>
-          Save
-        </button>
-        {settings.custom && (
-          <button type="button" className={styles.secondaryBtn} onClick={resetToDefault} disabled={busy}>
-            Use default
+    <div className={styles.row}>
+      <h2 className={styles.rowName}>
+        <HouseIcon />
+        {PROVIDER_LABELS.ollama}
+      </h2>
+      <div className={styles.fields}>
+        <form className={styles.inline} onSubmit={save}>
+          <input
+            className={form.input}
+            type="text"
+            inputMode="url"
+            aria-label="Ollama server address"
+            title="The address of your Ollama server, such as 192.168.1.20 or http://localhost:11434"
+            placeholder={settings.baseUrl}
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={busy}
+          />
+          {settings.custom && (
+            <button
+              type="button"
+              className={`${form.button} ${form.quiet} ${form.icon}`}
+              onClick={resetToDefault}
+              disabled={busy}
+              title="Use the default server"
+              aria-label="Use the default server"
+            >
+              <ResetIcon />
+            </button>
+          )}
+          <button type="submit" className={form.button} disabled={busy || !address.trim()}>
+            Save
           </button>
-        )}
-      </form>
-      <StatusLine status={status} />
+        </form>
+        <StatusLine status={status} />
+      </div>
     </div>
   );
 }
@@ -183,42 +182,60 @@ function ApiKeySetting({
   }
 
   return (
-    <div className={styles.provider}>
-      <div className={styles.providerHeader}>
-        <h3 className={styles.providerName}>{label}</h3>
-        <span className={`${styles.badge} ${keyHint ? styles.badgeOn : ""}`}>
-          {keyHint ? `Key saved (${keyHint})` : "No key"}
-        </span>
-      </div>
-      <p className={styles.help}>
-        Create a key at{" "}
-        <a href={keyPage.url} target="_blank" rel="noreferrer">
-          {keyPage.text}
-        </a>
-        .
-      </p>
-      <form className={styles.inlineForm} onSubmit={save}>
-        <input
-          className={styles.input}
-          type="password"
-          aria-label={`${label} API key`}
-          placeholder={keyHint ? "Paste a new key to replace it" : "Paste your API key"}
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-          autoComplete="off"
-          spellCheck={false}
-          disabled={busy}
-        />
-        <button type="submit" className={styles.primaryBtn} disabled={busy || !apiKey.trim()}>
-          Save
-        </button>
+    <div className={styles.row}>
+      <h2 className={styles.rowName}>
+        <CloudIcon />
+        {label}
         {keyHint && (
-          <button type="button" className={styles.secondaryBtn} onClick={remove} disabled={busy}>
-            Remove
-          </button>
+          <span className={styles.keySaved} title={`Key saved (${keyHint})`}>
+            <CheckIcon />
+          </span>
         )}
-      </form>
-      <StatusLine status={status} />
+      </h2>
+      <div className={styles.fields}>
+        <form className={styles.inline} onSubmit={save}>
+          <input
+            className={form.input}
+            type="password"
+            aria-label={`${label} API key`}
+            title="Stored encrypted, and not shown again after saving"
+            placeholder={keyHint ? "Add new key" : "Paste your API key"}
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            // Not the user's own password: browsers fill that in here with "off"
+            autoComplete="new-password"
+            spellCheck={false}
+            disabled={busy}
+          />
+          {keyHint && (
+            <button
+              type="button"
+              className={`${form.button} ${form.quiet} ${form.danger} ${form.icon}`}
+              onClick={remove}
+              disabled={busy}
+              title={`Remove your ${label} key`}
+              aria-label={`Remove your ${label} key`}
+            >
+              <TrashIcon />
+            </button>
+          )}
+          <button type="submit" className={form.button} disabled={busy || !apiKey.trim()}>
+            Save
+          </button>
+        </form>
+        {/* The result of the last action takes the place of the link, so it does not move the page */}
+        {status ? (
+          <StatusLine status={status} />
+        ) : (
+          !keyHint && (
+            <p className={styles.help}>
+              <a href={keyPage.url} target="_blank" rel="noreferrer">
+                Get a key at {keyPage.text}
+              </a>
+            </p>
+          )
+        )}
+      </div>
     </div>
   );
 }

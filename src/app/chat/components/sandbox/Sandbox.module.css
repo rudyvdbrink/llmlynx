@@ -30,7 +30,7 @@
   top: 11px;
   left: -40px;
   z-index: 2;
-  transition: left 0.38s cubic-bezier(.4,0,.2,1), background 0.12s ease, border-color 0.12s ease;
+  transition: left 0.38s cubic-bezier(.4,0,.2,1), background 0.12s ease;
   animation: toggleIn 0.6s ease both;
 }
 .panel.open .toggle { left: 16px; }
@@ -59,28 +59,27 @@
 .header { padding: 14px 16px 10px 58px; }
 .title {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 26px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
 }
 
 .tabs {
   display: flex;
   gap: 2px;
-  margin: 0 16px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
+  margin: 0 8px;
+  container-type: inline-size;
 }
 .tab {
   flex: 1;
-  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -88,9 +87,13 @@
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
-.tab:hover { color: var(--text); }
+.tab:hover { background: var(--row-hover); color: var(--text); }
 .tab:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
-.tabActive { background: #1d2a44; color: var(--text); }
+.tab.tabActive { background: var(--row-active); color: var(--text); }
+/* A narrow panel has no room for the icons beside the words */
+@container (max-width: 350px) {
+  .tab svg { display: none; }
+}
 
 .body {
   flex: 1;
@@ -148,13 +151,10 @@
   text-align: left;
   cursor: pointer;
 }
-.treeRow:hover { background: var(--surface-hover); }
+.treeRow:hover { background: var(--row-hover); }
 .treeRow:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
 .treeRowSelected,
-.treeRowSelected:hover {
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--amber);
-}
+.treeRowSelected:hover { background: var(--row-active); }
 .treeChevron {
   flex: none;
   color: var(--muted);
@@ -234,9 +234,9 @@
   max-width: 150px;
   height: 26px;
   padding: 0 6px;
-  border: 1px solid var(--border);
+  border: none;
   border-radius: 6px;
-  background: var(--surface);
+  background: var(--raised); /* not see-through: Firefox would open a white list */
   color: var(--text);
   font: inherit;
   font-size: 12px;
@@ -259,7 +259,7 @@
   cursor: pointer;
 }
 .iconButton:hover,
-.iconButton:focus-visible { color: var(--text); background: var(--surface-hover); outline: none; }
+.iconButton:focus-visible { color: var(--text); background: var(--row-hover); outline: none; }
 .iconButton:disabled { opacity: 0.5; cursor: default; }
 .previewBody {
   flex: 1;
@@ -275,7 +275,6 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg);
   scrollbar-width: thin;
@@ -379,15 +378,16 @@
   flex: none;
   height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--border);
+  border: none;
   border-radius: 6px;
-  background: var(--surface);
+  background: none;
   color: var(--muted);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
-.sheetTabActive { color: var(--text); border-color: var(--muted); }
+.sheetTab:hover { background: var(--row-hover); color: var(--text); }
+.sheetTab.sheetTabActive { background: var(--row-active); color: var(--text); }
 
 /* Images and SVG: scaled to the panel's width; PDF pages one below the other */
 .image,
@@ -417,23 +417,21 @@
   display: inline-flex;
   align-self: flex-start;
   gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
 }
 .switch button {
-  height: 24px;
+  height: 26px;
   padding: 0 10px;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   background: none;
   color: var(--muted);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
-.switch .switchActive { background: #1d2a44; color: var(--text); }
+.switch button:hover { background: var(--row-hover); color: var(--text); }
+.switch .switchActive,
+.switch .switchActive:hover { background: var(--row-active); color: var(--text); }
 .frame {
   flex: 1;
   width: 100%;
@@ -450,15 +448,14 @@
   align-items: center;
   gap: 6px;
   margin-top: 10px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
+  padding: 7px 11px;
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--field);
   color: var(--text);
   font-size: 13px;
   text-decoration: none;
 }
-.otherDownload:hover { background: var(--surface-hover); }
+.otherDownload:hover { background: var(--row-active); }
 
 /* ===== Runs ===== */
 
@@ -488,7 +485,7 @@
   text-align: left;
   cursor: pointer;
 }
-.runRow:hover { background: var(--surface-hover); }
+.runRow:hover { background: var(--row-hover); }
 .runRow:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
 .runLanguage { flex: none; }
 .runStatus {
@@ -504,16 +501,13 @@
   margin: 10px 0 4px;
   color: var(--muted);
   font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-weight: 500;
 }
 .detailBox {
   max-height: 240px;
   margin: 0;
   padding: 8px 10px;
   overflow: auto;
-  border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg);
   font-family: var(--font-mono);

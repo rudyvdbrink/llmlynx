@@ -6,16 +6,16 @@ import boxStyles from "@/components/BoxButton.module.css";
 import FilesTab from "./FilesTab";
 import { useSandbox } from "./useSandbox";
 import { showToolCall } from "../Thinking";
-import { ChevronRightIcon, DunesIcon, GitBranchIcon, PackageIcon, TerminalIcon, WarningIcon } from "@/components/icons";
+import { ChevronRightIcon, DunesIcon, FolderIcon, GitBranchIcon, NoteIcon, PackageIcon, TerminalIcon, WarningIcon } from "@/components/icons";
 import type { SandboxPackageRow, SandboxRunSummary, SandboxView } from "@/lib/sandbox";
 
 type Tab = "files" | "runs" | "packages" | "notes";
 
-const TABS: { id: Tab; label: string; empty: string }[] = [
-  { id: "files", label: "Files", empty: "No files yet" },
-  { id: "runs", label: "Runs", empty: "No runs yet" },
-  { id: "packages", label: "Packages", empty: "No packages yet" },
-  { id: "notes", label: "Notes", empty: "No notes yet" },
+const TABS: { id: Tab; label: string; empty: string; Icon: typeof FolderIcon }[] = [
+  { id: "files", label: "Files", empty: "No files yet", Icon: FolderIcon },
+  { id: "runs", label: "Runs", empty: "No runs yet", Icon: TerminalIcon },
+  { id: "packages", label: "Packages", empty: "No packages yet", Icon: PackageIcon },
+  { id: "notes", label: "Notes", empty: "No notes yet", Icon: NoteIcon },
 ];
 
 const LANGUAGES: Record<string, string> = {
@@ -249,6 +249,7 @@ export default function SandboxPanel({
                 className={`${styles.tab} ${tab === t.id ? styles.tabActive : ""}`}
                 onClick={() => setTab(t.id)}
               >
+                <t.Icon size={15} />
                 {t.label}
               </button>
             ))}

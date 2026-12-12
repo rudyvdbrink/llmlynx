@@ -1,0 +1,219 @@
+/* The controls of the pages beside the chat (agents, skills, secrets and
+   account), in the look of the side bars: fills instead of outlines, and an
+   icon in place of a label where it says enough. */
+
+.input,
+.textarea,
+.select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  border: none;
+  border-radius: 8px;
+  background-color: var(--field-solid);
+  color: var(--text);
+  color-scheme: dark;
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+}
+.input,
+.select {
+  height: 38px;
+  padding: 0 12px;
+}
+.textarea {
+  padding: 10px 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.input::placeholder,
+.textarea::placeholder { color: var(--muted); opacity: 0.8; }
+.input:focus,
+.textarea:focus,
+.select:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+/* Browsers color a field they filled in, such as a saved password, and let no page change
+   that. The usual fill is painted over it, as a shadow inside the field. */
+.input:autofill {
+  box-shadow: inset 0 0 0 100px var(--field-solid);
+}
+.input:autofill:focus {
+  box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 100px var(--field-solid);
+}
+.input:disabled,
+.textarea:disabled,
+.select:disabled { opacity: 0.6; }
+
+/* Without the browser's arrows: the slider beside it does that, and so do the arrow keys */
+.input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.input[type="number"]::-webkit-inner-spin-button,
+.input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* With the chevron of the model pickers (see Sidebar.module.css) */
+.select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa4b2' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+}
+
+/* An input with an icon inside, on the left, as in the model pickers */
+.withIcon {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.withIcon > svg {
+  position: absolute;
+  top: 11px;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.withIcon > .input { padding-left: 38px; }
+
+.mono { font-family: var(--font-mono); }
+.mono::placeholder { font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; }
+
+/* Slider.tsx: --filled is how far along the value is, from 0 to 1 */
+.range {
+  --thumb: 14px;
+  --track: linear-gradient(
+    to right,
+    var(--accent) calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--filled)),
+    rgba(148, 178, 230, 0.18) 0
+  );
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  background: none;
+  outline: none;
+  cursor: pointer;
+}
+.range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+}
+.range::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+}
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: calc(2px - var(--thumb) / 2);
+  border-radius: 50%;
+  background: var(--text);
+}
+.range::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: none;
+  border-radius: 50%;
+  background: var(--text);
+}
+.range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent); }
+.range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--accent); }
+.range:disabled { cursor: default; }
+@media (pointer: coarse) {
+  .range { --thumb: 20px; height: 32px; }
+}
+
+.checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 5px;
+  background: rgba(148, 178, 230, 0.18) center / 12px 12px no-repeat;
+  cursor: inherit;
+}
+.checkbox:checked {
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+.checkbox:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.checkbox:disabled { opacity: 0.45; }
+
+/* Buttons: .primary is what the page is for, .quiet has no fill until the pointer is on it */
+.button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: normal;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.button:hover:not(:disabled) { background: var(--row-active); }
+.button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.button.primary { background: #23375f; }
+.button.primary:hover:not(:disabled) { background: #2b4373; }
+.button.quiet {
+  background: none;
+  color: var(--text-soft);
+}
+.button.quiet:hover:not(:disabled) { background: var(--row-hover); color: var(--text); }
+.button.danger { color: #f87171; }
+.button.danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.12); color: #f87171; }
+/* Only an icon, whose title says what it does. One that deletes turns red under the pointer. */
+.button.icon {
+  width: 38px;
+  padding: 0;
+}
+.button.icon:not(:hover) { color: var(--muted); }
+.button svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* A label, where a field needs one in words */
+.label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}

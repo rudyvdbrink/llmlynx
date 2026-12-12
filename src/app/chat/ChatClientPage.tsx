@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./Chat.module.css";
 import AppShell from "@/components/AppShell";
-import { useProviderModels } from "@/hooks/useModelCatalog";
+import { useAgentList, useProviderModels } from "@/hooks/useModelCatalog";
 import { rememberChat } from "@/hooks/useLastChat";
 import { useSkillList } from "@/hooks/useSkillList";
 import { DEFAULT_MODELS, hasModel } from "@/lib/providers";
@@ -45,6 +45,9 @@ export default function ChatClientPage({
   // Only agents take files
   const chosen = parseSelection(selection);
   const accept = useAttachAccept(chosen.kind === "agent" ? chosen.value : null);
+  // Whom the composer asks: the agent by its name (not known yet while the list loads), or the app's llynx
+  const [agents] = useAgentList();
+  const asked = chosen.kind === "agent" ? agents.find((a) => a.id === chosen.value)?.name : "the llynx";
   // The slash commands the composer offers: the chat's own, then those of the user's skills
   const skills = useSkillList();
   const commands = useMemo<SlashCommand[]>(
@@ -134,7 +137,7 @@ export default function ChatClientPage({
     open(initialConversationId);
   }, [initialConversationId, open]);
 
-  // The agents and account pages link back to this conversation
+  // The other pages link back to this conversation
   useEffect(() => rememberChat(activeConversationId), [activeConversationId]);
 
   // The chat has a sandbox from its first run, install or download on: then its panel's chevron shows
@@ -212,8 +215,6 @@ export default function ChatClientPage({
         onOpenConversation: handleOpenConversation,
         onRenameConversation: renameConversation,
         onDeleteConversation: handleDeleteConversation,
-        footerNavLabel: "Agents",
-        footerNavHref: "/agents",
       }}
     >
       {/* Inside the page, so it stays centered on the space beside the sidebar */}
@@ -243,6 +244,7 @@ export default function ChatClientPage({
             draft={composer.draft}
             isStreaming={isStreaming}
             agentId={chosen.kind === "agent" ? chosen.value : null}
+            asked={asked}
             accept={accept}
             context={context}
             returned={returned}

@@ -4,12 +4,24 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
-import { CheckIcon } from "@/components/icons";
+import {
+  BrainIcon,
+  CheckIcon,
+  CloudIcon,
+  HelpIcon,
+  KeyIcon,
+  PlusIcon,
+  RobotIcon,
+  HouseIcon,
+  SkillsIcon,
+  SpannerIcon,
+  TrashIcon,
+} from "@/components/icons";
+import form from "@/components/Form.module.css";
+import Slider from "@/components/Slider";
 import ModelPicker, { type PickerItem } from "@/components/sidebar/ModelPicker";
-import sidebarStyles from "@/components/sidebar/Sidebar.module.css";
 import { useConversationList } from "@/hooks/useConversationList";
 import { useSkillList } from "@/hooks/useSkillList";
-import { useLastChatHref } from "@/hooks/useLastChat";
 import {
   notifyAgentsChanged,
   useAgentList,
@@ -43,11 +55,15 @@ import { validateAgentSkills } from "@/lib/skills";
 import type { AgentSummary, SecretSummary, SessionUser } from "@/lib/types";
 import chatStyles from "../chat/Chat.module.css";
 import styles from "./Agents.module.css";
+import CheckRow from "./CheckRow";
 import Collapsible from "./Collapsible";
+import HelpDialog, { HelpList } from "./HelpDialog";
 import OptionsPanel from "./OptionsPanel";
 import SkillChips from "./SkillChips";
 import { useBaseModelInfo } from "./useBaseModelInfo";
 import { ToolStepIcon } from "../chat/components/ToolLine";
+
+const MAX_TOOL_CALLS_HELP = "After this many tool calls, the agent answers with what it has found. 0 means no limit.";
 
 // In the base model list, entries for agents are selections of agents, so they
 // cannot be mistaken for a model. This one starts a new agent.
@@ -75,7 +91,6 @@ export default function AgentsClient({
 
   // Sidebar state (auth ensured by server)
   const conversationList = useConversationList();
-  const lastChatHref = useLastChatHref();
   const [sidebarSelection, setSidebarSelection] = useState(initialSelection ?? DEFAULT_SELECTION);
   const goToChat = () => router.push("/chat");
   const openInChat = (id: string) => router.push(`/chat?conversation=${encodeURIComponent(id)}`);
@@ -89,7 +104,9 @@ export default function AgentsClient({
   const [agentName, setAgentName] = useState("");
   const [provider, setProvider] = useState<ProviderId>("ollama");
   const [modelPick, setModelPick] = useState(DEFAULT_MODELS.ollama);
+  const [providerPickerOpen, setProviderPickerOpen] = useState(false);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const toolsHelpRef = useRef<HTMLDialogElement | null>(null);
   const [systemPrompt, setSystemPrompt] = useState("");
   const [opts, setOpts] = useState(newOptions);
   // Tools are off until the user checks them
@@ -380,7 +397,17 @@ export default function AgentsClient({
           ...modelItems.map((item) => ({ ...item, group: "Base models" })),
         ];
 
-  const headerSelect = `${sidebarStyles.modelSelect} ${styles.headerControl}`;
+  const providerItems: PickerItem[] = PROVIDERS.map((p) => {
+    const noKey = !!providerSettings && !isProviderReady(providerSettings, p);
+    // Agents on a provider without a key must stay reachable, to fix or delete them
+    const hasAgents = agents.some((a) => parseBaseModel(a.baseModel)?.provider === p);
+    return {
+      value: p,
+      label: PROVIDER_LABELS[p],
+      detail: noKey ? "No API key" : undefined,
+      disabled: noKey && !hasAgents && p !== provider,
+    };
+  });
 
   return (
     <AppShell
@@ -393,70 +420,55 @@ export default function AgentsClient({
         activeConversationId: null,
         onNewConversation: goToChat,
         onOpenConversation: openInChat,
-        footerNavLabel: "Back to chat",
-        footerNavHref: lastChatHref,
       }}
     >
       <div className={`${chatStyles.chatArea} ${styles.agentsArea}`}>
-        {/* Header inputs */}
         <section className={styles.headerRow}>
-          <div className={styles.fieldGroup}>
-            <h2 className={styles.sectionTitle}>Agent name</h2>
+          <span className={form.withIcon} title="Agent name">
+            <RobotIcon />
             <input
-              className={`${styles.textInput} ${styles.headerControl}`}
+              className={form.input}
               type="text"
               aria-label="Agent name"
-              placeholder="e.g. Research Copilot"
+              placeholder="Agent name"
               value={agentName}
               onChange={(e) => setAgentName(e.target.value)}
               disabled={saving}
             />
-          </div>
+          </span>
 
-          <div className={styles.fieldGroup}>
-            <h2 className={styles.sectionTitle}>Provider</h2>
-            <select
-              className={headerSelect}
-              aria-label="Provider"
-              value={provider}
-              onChange={(e) => changeProvider(e.target.value as ProviderId)}
-              disabled={saving}
-            >
-              {PROVIDERS.map((p) => {
-                const noKey = !!providerSettings && !isProviderReady(providerSettings, p);
-                // Agents on a provider without a key must stay reachable, to fix or delete them
-                const hasAgents = agents.some((a) => parseBaseModel(a.baseModel)?.provider === p);
-                return (
-                  <option key={p} value={p} disabled={noKey && !hasAgents && p !== provider}>
-                    {PROVIDER_LABELS[p]}
-                    {noKey ? " (no API key)" : ""}
-                  </option>
-                );
-              })}
-            </select>
-          </div>
+          <ModelPicker
+            look="field"
+            icon={provider === "ollama" ? <HouseIcon /> : <CloudIcon />}
+            label="Provider"
+            items={providerItems}
+            value={provider}
+            valueLabel={providerLabel}
+            open={providerPickerOpen}
+            onOpenChange={setProviderPickerOpen}
+            onPick={(picked) => picked !== provider && changeProvider(picked as ProviderId)}
+            disabled={saving}
+          />
 
-          <div className={styles.fieldGroup}>
-            <h2 className={styles.sectionTitle}>Base model</h2>
-            <ModelPicker
-              label="Base model"
-              items={pickerItems}
-              value={baseModel}
-              valueLabel={baseModel || "No model selected"}
-              open={modelPickerOpen}
-              onOpenChange={setModelPickerOpen}
-              onPick={onPickBaseModel}
-              loading={modelsLoading}
-              notice={modelsError}
-              noticeIsError={!!modelsError && models.length === 0}
-              emptyText="No models available"
-              searchPlaceholder={providerAgents.length > 0 ? "Search agents and models…" : "Search models…"}
-              disabled={saving}
-              triggerClassName={styles.headerControl}
-              // The agents come first, out of sight above the current model otherwise
-              openAtTop={!!pickerItems[0]?.group}
-            />
-          </div>
+          <ModelPicker
+            look="field"
+            icon={<BrainIcon />}
+            label="Base model"
+            items={pickerItems}
+            value={baseModel}
+            valueLabel={baseModel || "No model selected"}
+            open={modelPickerOpen}
+            onOpenChange={setModelPickerOpen}
+            onPick={onPickBaseModel}
+            loading={modelsLoading}
+            notice={modelsError}
+            noticeIsError={!!modelsError && models.length === 0}
+            emptyText="No models available"
+            searchPlaceholder={providerAgents.length > 0 ? "Search agents and models…" : "Search models…"}
+            disabled={saving}
+            // The agents come first, out of sight above the current model otherwise
+            openAtTop={!!pickerItems[0]?.group}
+          />
 
           <div className={styles.actionsBlock}>
             {saved && (
@@ -467,17 +479,18 @@ export default function AgentsClient({
             {isEditingExisting && (
               <button
                 type="button"
-                className={`${styles.dangerBtn} ${styles.headerControl}`}
+                className={`${form.button} ${form.quiet} ${form.danger} ${form.icon}`}
                 onClick={onDelete}
                 disabled={saving}
                 title="Delete this agent"
+                aria-label="Delete this agent"
               >
-                Delete
+                <TrashIcon />
               </button>
             )}
             <button
               type="button"
-              className={`${styles.primaryBtn} ${styles.headerControl}`}
+              className={`${form.button} ${form.primary}`}
               onClick={onSave}
               disabled={saving}
               title={isEditingExisting ? "Update this agent" : "Create a new agent"}
@@ -495,75 +508,68 @@ export default function AgentsClient({
         </p>
 
         <section className={styles.section}>
-          <h2 className={styles.sectionTitle}>System prompt</h2>
+          <label className={form.label} htmlFor="system-prompt">
+            System prompt
+          </label>
           <textarea
-            className={styles.promptArea}
+            id="system-prompt"
+            className={form.textarea}
             rows={8}
-            placeholder="Describe how this agent should behave..."
+            placeholder="How should this agent behave?"
             value={systemPrompt}
             onChange={(e) => setSystemPrompt(e.target.value)}
             disabled={saving}
           />
         </section>
 
-        <Collapsible title="Tools">
+        <Collapsible title="Tools" icon={<SpannerIcon />}>
           <div className={styles.collapsibleStack}>
             <div className={`${styles.toolList} ${infoLoading ? styles.toolListLoading : ""}`}>
-              <label className={styles.toolOption}>
-                <input
-                  type="checkbox"
+              <div className={styles.toolListHead}>
+                <CheckRow
+                  label="Select all"
                   checked={allToolsOn}
                   onChange={() => setTools(allToolsOn ? [] : usableTools)}
                   disabled={saving || usableTools.length === 0}
                 />
-                <span className={styles.toolOptionText}>
-                  <span className={styles.toolOptionLabel}>Select all</span>
-                </span>
-              </label>
-              <div className={styles.toolListSpacer} aria-hidden="true" />
+                <button
+                  type="button"
+                  className={`${form.button} ${form.quiet} ${form.icon}`}
+                  onClick={() => toolsHelpRef.current?.showModal()}
+                  title="What the tools do"
+                  aria-label="What the tools do"
+                >
+                  <HelpIcon />
+                </button>
+              </div>
               {AGENT_TOOLS.map((name) => {
                 const toolInfo = AGENT_TOOL_INFO[name];
                 const required = TOOL_REQUIRES[name];
                 const unavailable =
                   toolAvailability?.find((t) => t.name === name && !t.available) ??
                   (required && !tools.includes(required) ? { reason: `Needs ${AGENT_TOOL_INFO[required].label}` } : undefined);
-                const checked = tools.includes(name);
                 return (
-                  <label
+                  <CheckRow
                     key={name}
-                    className={`${styles.toolOption} ${unavailable ? styles.toolOptionUnavailable : ""}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) => toggleTool(name, e.target.checked)}
-                      // A tool that cannot be used can still be turned off
-                      disabled={saving || (!!unavailable && !checked)}
-                    />
-                    <span className={styles.toolOptionText}>
-                      <span className={styles.toolOptionLabel}>
-                        <ToolStepIcon icon={toolInfo.icon} className={styles.toolOptionIcon} />
-                        {toolInfo.label}
-                      </span>
-                      {/* The reason shows in place of the help text, so that a model change does not move the page */}
-                      <span className={styles.toolOptionDetail}>
-                        <span className={styles.toolOptionHelp}>{toolInfo.help}</span>
-                        {unavailable?.reason && <span className={styles.toolOptionReason}>{unavailable.reason}</span>}
-                      </span>
-                    </span>
-                  </label>
+                    label={toolInfo.label}
+                    icon={<ToolStepIcon icon={toolInfo.icon} />}
+                    help={toolInfo.help}
+                    reason={unavailable && (unavailable.reason ?? "Not available")}
+                    checked={tools.includes(name)}
+                    onChange={(on) => toggleTool(name, on)}
+                    disabled={saving}
+                  />
                 );
               })}
             </div>
             <div className={`${styles.grid} ${tools.length === 0 ? styles.toolLimitOff : ""}`}>
-              <div className={styles.optionRow}>
-                <label className={styles.optionLabel} htmlFor="max-tool-calls">
+              <div className={styles.optionRow} title={MAX_TOOL_CALLS_HELP}>
+                <label className={form.label} htmlFor="max-tool-calls">
                   Max tool calls per reply
                 </label>
                 <div className={styles.optionControls}>
-                  <input
+                  <Slider
                     id="max-tool-calls"
-                    type="range"
                     min={0}
                     max={MAX_TOOL_CALLS_LIMIT}
                     step={1}
@@ -571,41 +577,46 @@ export default function AgentsClient({
                     onChange={(e) => setMaxToolCalls(Number(e.target.value))}
                     disabled={saving || tools.length === 0}
                   />
-                  <div>
-                    <input
-                      type="number"
-                      min={0}
-                      max={MAX_TOOL_CALLS_LIMIT}
-                      step={1}
-                      value={maxToolCalls}
-                      aria-label="Max tool calls per reply"
-                      onChange={(e) => {
-                        // Typed values are kept within the slider's range; a cleared box keeps the last value
-                        const n = Math.round(Number(e.target.value));
-                        if (e.target.value !== "" && Number.isFinite(n)) {
-                          setMaxToolCalls(Math.min(MAX_TOOL_CALLS_LIMIT, Math.max(0, n)));
-                        }
-                      }}
-                      disabled={saving || tools.length === 0}
-                    />
-                  </div>
+                  <input
+                    className={form.input}
+                    type="number"
+                    min={0}
+                    max={MAX_TOOL_CALLS_LIMIT}
+                    step={1}
+                    value={maxToolCalls}
+                    aria-label="Max tool calls per reply"
+                    onChange={(e) => {
+                      // Typed values are kept within the slider's range; a cleared box keeps the last value
+                      const n = Math.round(Number(e.target.value));
+                      if (e.target.value !== "" && Number.isFinite(n)) {
+                        setMaxToolCalls(Math.min(MAX_TOOL_CALLS_LIMIT, Math.max(0, n)));
+                      }
+                    }}
+                    disabled={saving || tools.length === 0}
+                  />
                 </div>
-                <span className={styles.toolOptionHelp}>
-                  After this many tool calls, the agent answers with what it has found. 0 means no limit.
-                </span>
               </div>
             </div>
             {windowHint && <p className={styles.toolHint}>{windowHint}</p>}
           </div>
+          <HelpDialog dialogRef={toolsHelpRef} title="Tools">
+            <p className={styles.helpText}>
+              A tool can only be checked when the base model can use it.
+              {provider !== "ollama" && " Web pages the agent reads are sent to the provider, like the rest of the chat."}
+            </p>
+            <HelpList
+              items={[
+                ...AGENT_TOOLS.map((name) => ({ term: AGENT_TOOL_INFO[name].label, text: AGENT_TOOL_INFO[name].help })),
+                { term: "Max tool calls per reply", text: MAX_TOOL_CALLS_HELP },
+              ]}
+            />
+          </HelpDialog>
         </Collapsible>
 
-        <Collapsible title="Skills">
+        <Collapsible title="Skills" icon={<SkillsIcon />}>
           <div className={styles.collapsibleStack}>
             {skillList?.length === 0 && (
-              <p className={styles.secretsEmpty}>
-                No skills yet. A skill is instructions for a kind of task: this agent is told what each of its skills
-                is for, and loads one when a task calls for it.
-              </p>
+              <p className={styles.emptyNote}>No skills yet. A skill is instructions this agent loads when a task calls for them.</p>
             )}
             {!!skillList?.length && (
               <div className={`${styles.skillsBody} ${infoLoading ? styles.toolListLoading : ""}`}>
@@ -625,55 +636,47 @@ export default function AgentsClient({
             <div>
               <Link
                 href={agentId ? `/skills?agent=${encodeURIComponent(agentId)}` : "/skills"}
-                className={`${styles.secondaryBtn} ${styles.linkBtn}`}
+                className={`${form.button} ${form.quiet}`}
               >
+                <PlusIcon />
                 New skill
               </Link>
             </div>
           </div>
         </Collapsible>
 
-        <Collapsible title="Secrets">
-          {secretList?.length === 0 && (
-            <p className={styles.secretsEmpty}>
-              No secrets yet. Add them on the <Link href="/account">account page</Link>, such as a login, and choose
-              here which ones this agent may fill into web pages.
-            </p>
-          )}
-          {!!secretList?.length && (
-            <div className={styles.toolList}>
-              {secretList.map((secret) => {
-                // Secrets are filled into the pages the agent browses
-                const unavailable = tools.includes("browser") ? null : `Needs ${AGENT_TOOL_INFO.browser.label}`;
-                const checked = secretIds.includes(secret.id);
-                return (
-                  <label
+        <Collapsible title="Secrets" icon={<KeyIcon />}>
+          <div className={styles.collapsibleStack}>
+            {secretList?.length === 0 && (
+              <p className={styles.emptyNote}>No secrets yet. A secret is a value this agent fills into web pages, such as a login.</p>
+            )}
+            {!!secretList?.length && (
+              <div className={styles.toolList}>
+                {secretList.map((secret) => (
+                  <CheckRow
                     key={secret.id}
-                    className={`${styles.toolOption} ${unavailable ? styles.toolOptionUnavailable : ""}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) =>
-                        setSecretIds((prev) =>
-                          e.target.checked ? [...prev, secret.id] : prev.filter((id) => id !== secret.id)
-                        )
-                      }
-                      // One that cannot be used can still be turned off
-                      disabled={saving || (!!unavailable && !checked)}
-                    />
-                    <span className={styles.toolOptionText}>
-                      <span className={`${styles.toolOptionLabel} ${styles.secretHandle}`}>{secret.handle}</span>
-                      <span className={styles.toolOptionDetail}>
-                        <span className={styles.toolOptionHelp}>{secret.description || "No description."}</span>
-                        {unavailable && <span className={styles.toolOptionReason}>{unavailable}</span>}
-                      </span>
-                    </span>
-                  </label>
-                );
-              })}
+                    label={secret.handle}
+                    mono
+                    help={secret.description || undefined}
+                    detail={secret.description}
+                    // Secrets are filled into the pages the agent browses
+                    reason={tools.includes("browser") ? null : `Needs ${AGENT_TOOL_INFO.browser.label}`}
+                    checked={secretIds.includes(secret.id)}
+                    onChange={(on) =>
+                      setSecretIds((prev) => (on ? [...prev, secret.id] : prev.filter((id) => id !== secret.id)))
+                    }
+                    disabled={saving}
+                  />
+                ))}
+              </div>
+            )}
+            <div>
+              <Link href="/secrets" className={`${form.button} ${form.quiet}`}>
+                <PlusIcon />
+                New secret
+              </Link>
             </div>
-          )}
+          </div>
         </Collapsible>
 
         <OptionsPanel

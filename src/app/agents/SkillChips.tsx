@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { PencilIcon, XIcon } from "@/components/icons";
+import form from "@/components/Form.module.css";
 import { clamp } from "@/lib/drag";
 import type { SkillSummary } from "@/lib/types";
 import styles from "./Agents.module.css";
@@ -70,9 +71,8 @@ function SkillCard({ skill, editHref }: { skill: SkillSummary; editHref: string 
         <span className={skill.command ? styles.skillCardCommand : styles.skillCardNone}>
           {skill.command ? `/${skill.command}` : "No slash command"}
         </span>
-        <Link href={editHref} className={`${styles.secondaryBtn} ${styles.skillCardEdit}`}>
-          <PencilIcon size={14} />
-          Edit
+        <Link href={editHref} className={`${form.button} ${form.quiet} ${form.icon}`} title="Edit this skill" aria-label={`Edit ${skill.name}`}>
+          <PencilIcon />
         </Link>
       </div>
     </div>
@@ -270,8 +270,8 @@ export default function SkillChips({
         return (
           <div key={zone} className={styles.skillZone} role="group" aria-label={`${title} skills`} data-skill-zone={zone}>
             <div className={styles.skillZoneHead}>
-              <h3 className={styles.optionGroupTitle}>{title}</h3>
-              {zone === "unselected" && unavailable && <span className={styles.toolOptionReason}>{unavailable}</span>}
+              <h3 className={form.label}>{title}</h3>
+              {zone === "unselected" && unavailable && <span className={styles.checkRowReason}>{unavailable}</span>}
             </div>
             <div
               className={`${styles.skillZoneBox} ${target ? styles.skillZoneTarget : ""} ${target && over === zone ? styles.skillZoneOver : ""}`}

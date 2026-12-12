@@ -7,7 +7,7 @@
 }
 
 /* On wide screens the sidebar sits beside the page instead of over it: the page
-   keeps its width free (the grip's when collapsed), and slides along with it.
+   keeps its width free (only the button's when collapsed), and slides along with it.
    --sidebar-space is registered so it can animate, and so fixed elements in the
    page (the chat's background logo) can stay centered on the free space. */
 @property --sidebar-space {

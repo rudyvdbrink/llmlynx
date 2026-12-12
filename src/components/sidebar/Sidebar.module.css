@@ -1,14 +1,14 @@
 /* Sidebar container */
 .sidebar {
-  --collapsed-width: var(--sidebar-grip); /* desktop collapsed grip */
+  --collapsed-width: var(--sidebar-grip); /* only the button that opens it stays */
   position: fixed;
   top: 0;
   left: 0;
   height: 100dvh;
   width: 280px;
-  background: var(--panel);
+  background-color: var(--panel);
   border-right: 1px solid var(--border);
-  padding: 16px 16px 20px 16px;
+  padding: 46px 10px 0; /* the toggle is above the content */
   display: flex;
   flex-direction: column;
   overflow: hidden;              /* hide any accidental horizontal overflow */
@@ -16,20 +16,23 @@
   transform: translateX(0);
   transition:
     transform 0.38s cubic-bezier(.4,0,.2,1),
-    box-shadow 0.28s ease,
-    background 0.25s ease,
-    border-color 0.25s ease;
+    background-color 0.38s ease,
+    border-color 0.38s ease,
+    box-shadow 0.28s ease;
   will-change: transform;
-  box-shadow: 0 0 0 rgba(0,0,0,0);
-}
-
-.sidebar:not(.collapsed) {
-  box-shadow: 0 8px 28px -4px rgba(0,0,0,0.55);
 }
 
 .sidebar.collapsed {
   transform: translateX(calc(-100% + var(--collapsed-width)));
-  box-shadow: none;
+}
+/* The button is all that shows of it, and all that takes clicks */
+@media (min-width: 861px) {
+  .sidebar.collapsed {
+    background-color: transparent;
+    border-color: transparent;
+    pointer-events: none;
+  }
+  .sidebar.collapsed .sidebarToggle { pointer-events: auto; }
 }
 
 /* Sidebar content area */
@@ -37,7 +40,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
   min-height: 0;
   overflow: hidden;
   /* A scroll in the sidebar, also one that reaches the end of its list, never moves the page */
@@ -50,12 +53,6 @@
   will-change: opacity, transform;
 }
 
-.sidebarHeader {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
 /* Reaches into the sidebar's right padding by the scrollbar width (measured in
    Sidebar.tsx, as it differs per browser) plus a 4px gap, so the list is as
    wide as the controls above it. */
@@ -65,7 +62,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   margin-right: calc(-4px - var(--scrollbar-width, 6px));
-  padding-right: 4px;
+  padding: 0 4px 16px 0;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar) transparent;
@@ -93,107 +90,118 @@
   pointer-events: none;
 }
 
-/* Section titles */
-.sidebarTitle {
-  font-size: 13px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-  margin: 0 0 6px 0;
+/* ===== Rows: the links to the pages, the model's selects and the conversations =====
+   Each is a line without an outline, which gets a fill under the pointer and
+   when it is selected. Their icons, and the search field's, are in one column,
+   and so are the chevrons, the conversations' three dots, the new conversation
+   button and the toggle: their centers are 16px from the right edge. */
+
+/* Focus rings are drawn inside: the sidebar clips anything outside it */
+.navLink:focus-visible,
+.pickerTrigger:focus-visible,
+.conversationSearch:focus-visible,
+.conversationMainBtn:focus-visible,
+.kebabBtn:focus-visible,
+.loadOlder:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-/* Account block */
-.userEmail {
-  font-size: 13px;
-  line-height: 1.35;
-  margin: 0;
-  color: var(--text);
-  word-break: break-all;
+.rowIcon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
 }
-.userEmailLink {
-  color: var(--accent);
+
+/* Links to the pages */
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.navLink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--text-soft);
+  font-size: 13px;
   text-decoration: none;
 }
-.userEmailLink:hover,
-.userEmailLink:focus-visible {
-  color: var(--accent-hover);
-  text-decoration: underline;
+.navLink:hover { background: var(--row-hover); color: var(--text); }
+.navLink[aria-current] { background: var(--row-active); color: var(--text); }
+.navLink[aria-current] .rowIcon { color: var(--text); }
+
+/* A phone on its side: one line of icons, which leaves room for the conversations.
+   Not an upright one whose keyboard opens, as the links would move under the finger. */
+@media (max-height: 560px) and (min-width: 600px) {
+  .nav { flex-direction: row; }
+  .navLink { flex: 1; justify-content: center; }
+  .navLabel { display: none; }
 }
 
-/* A box (see BoxButton.module.css) as tall as the search field beside it. Its
-   right edge is that of the controls above, so its center is on the same line
-   as the select chevrons (see .modelSelect) and the conversations' three dots
-   (see .kebabBtn): 16px from the right edge. On small screens the banner has
-   this button instead. */
+/* On small screens the banner has this button instead */
 @media (max-width: 860px) {
   .newConversationBtn { display: none; }
 }
 
-/* Divider */
-.divider {
-  height: 1px;
-  background: linear-gradient(
-    to right,
-    transparent 0%,
-    rgba(255,255,255,0.08) 10%,
-    rgba(255,255,255,0.10) 50%,
-    rgba(255,255,255,0.08) 90%,
-    transparent 100%
-  );
-  margin: 4px 4px 10px 4px;
-  border-radius: 1px;
-}
-
 /* Model select block */
-.modelBlock { display: flex; flex-direction: column; gap: 6px; }
+.modelBlock { display: flex; flex-direction: column; gap: 2px; }
 
-/* Keep the select visuals aligned with conversation items. The provider select
-   and the model picker button share this class; the browser's own select arrow
-   is replaced, so both draw the same chevron with the same text inset. */
-.modelSelect {
-  appearance: none;
-  -webkit-appearance: none;
-  display: block;
+/* Model picker (ModelPicker.tsx): a button that opens a list. Here it is a row
+   of the sidebar; .pickerField makes it a field, for the other pages. */
+.picker {
+  position: relative;
+  min-width: 0;
+}
+.pickerTrigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   height: 32px;
   margin: 0;
   padding: 0 30px 0 10px;
-  background-color: var(--surface);
+  background-color: transparent;
   /* Chevron in var(--muted); a data URI cannot use CSS variables */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa4b2' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  /* Inside the 1px border: the chevron's center is 16px from the outer edge */
-  background-position: right 9px center;
+  background-position: right 10px center;
   background-size: 12px 12px;
-  color: var(--text);
-  border: 1px solid var(--border);
+  color: var(--text-soft);
+  border: none;
   border-radius: 8px;
   font-family: inherit;
   font-size: 13px;
   line-height: normal;
   text-align: left;
-  outline: none;
   cursor: pointer;
 }
-/* The focus ring is drawn inside the border: the sidebar clips anything outside it. */
-.modelSelect:focus {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+.pickerTrigger > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
 }
-.modelSelect:disabled {
+.pickerTrigger:hover:not(:disabled) { background-color: var(--row-hover); color: var(--text); }
+.pickerTrigger[aria-expanded="true"] { background-color: var(--row-active); color: var(--text); }
+.pickerTrigger:disabled {
   opacity: 0.6;
   cursor: default;
 }
-
-/* Model picker: a .modelSelect button that opens a searchable list */
-.picker {
-  position: relative;
+.pickerTrigger.pickerField {
+  height: 38px;
+  padding: 0 34px 0 12px;
+  background-color: var(--field-solid);
+  background-position: right 12px center;
+  color: var(--text);
+  font-size: 14px;
 }
-.pickerTrigger {
-  display: flex;
-  align-items: center;
-}
+.pickerTrigger.pickerField:hover:not(:disabled),
+.pickerTrigger.pickerField[aria-expanded="true"] { background-color: var(--row-active); }
 .pickerValue {
   min-width: 0;
   overflow: hidden;
@@ -211,25 +219,22 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  background: var(--surface);
+  background: var(--raised);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 6px;
   box-shadow: 0 8px 20px rgba(0,0,0,0.35);
 }
 .pickerSearch {
   width: 100%;
-  background: var(--panel);
+  background: var(--field);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: none;
   border-radius: 6px;
-  padding: 6px 8px;
+  padding: 7px 9px;
   font-family: inherit;
   font-size: 13px;
   outline: none;
-}
-.pickerSearch:focus {
-  border-color: var(--accent);
 }
 .pickerSearch::placeholder { color: var(--muted); }
 
@@ -248,22 +253,20 @@
   padding: 0;
   max-height: min(320px, 40dvh);
   overflow-y: auto;
+  outline: none; /* focused, it shows which item the keys are on */
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar) transparent;
 }
 .pickerGroup {
   padding: 8px 9px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 12px;
   color: var(--muted);
 }
 .pickerOption {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 9px; /* 1px more than the search field, which has a border: the texts line up */
+  padding: 6px 9px;
   border-radius: 6px;
   font-size: 13px;
   line-height: 1.3;
@@ -271,7 +274,7 @@
   cursor: pointer;
 }
 .pickerOptionExternal { color: var(--link); }
-.pickerOption[data-active="true"] { background: var(--surface-hover); }
+.pickerOption[data-active="true"] { background: var(--row-active); }
 .pickerOption[aria-selected="true"] { color: var(--amber); }
 .pickerOption[aria-disabled="true"] {
   opacity: 0.5;
@@ -288,8 +291,8 @@
 /* Sidebar toggle button */
 .sidebarToggle {
   position: absolute;
-  top: 14px;
-  right: 6px;
+  top: 12px;
+  right: 13px; /* its center is in line with the chevrons below it */
   background: transparent;
   border: none;
   padding: 4px;
@@ -299,7 +302,7 @@
   align-items: center;
   justify-content: center;
   color: var(--muted);
-  transition: color 0.18s ease, transform 0.38s cubic-bezier(.4,0,.2,1);
+  transition: color 0.18s ease, right 0.38s cubic-bezier(.4,0,.2,1);
   z-index: 2;
 }
 .sidebarToggle:hover { color: var(--text); }
@@ -312,11 +315,12 @@
   height: 18px;
   transition: transform 0.38s cubic-bezier(.4,0,.2,1);
 }
+.sidebar.collapsed .sidebarToggle { right: 3px; }
 .sidebar.collapsed .sidebarToggleIcon {
   transform: rotate(180deg);
 }
 
-/* Conversations title row and search; sticks to the top while the list scrolls */
+/* The search field, and the new conversation button beside it; they stay at the top while the list scrolls */
 .conversationsHeader {
   position: sticky;
   top: 0;
@@ -324,12 +328,10 @@
   background: var(--panel);
   padding-bottom: 4px;
 }
-/* The search field, and the new conversation button beside it */
 .conversationSearchRow {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 2px 0 0;
+  gap: 6px;
 }
 /* Search field with a magnifying glass inside, on the left */
 .conversationSearchBox {
@@ -339,11 +341,10 @@
 }
 .conversationSearchIcon {
   position: absolute;
-  left: 11px;
-  top: 50%;
-  width: 14px;
-  height: 14px;
-  transform: translateY(-50%);
+  left: 10px;
+  top: 8px;
+  width: 16px;
+  height: 16px;
   color: var(--muted);
   pointer-events: none;
 }
@@ -352,98 +353,77 @@
   width: 100%;
   height: 32px;
   margin: 0;
-  padding: 0 10px 0 32px;
-  background: var(--surface);
+  padding: 0 10px 0 36px;
+  background: var(--field);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: none;
   border-radius: 8px;
   font-family: inherit;
   font-size: 13px;
   outline: none;
 }
-.conversationSearch:focus {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
+.conversationSearch::placeholder { color: var(--muted); opacity: 1; }
 
 /* Date group (Today, Yesterday, ...) */
-.conversationGroup + .conversationGroup {
-  margin-top: 14px;
-}
 .groupLabel {
-  margin: 10px 0 0;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  margin: 14px 0 4px;
+  padding: 0 10px;
+  font-size: 12px;
   color: var(--muted);
 }
+.conversationGroup:first-child .groupLabel { margin-top: 10px; }
 
 /* Shown below the list when older conversations exist */
 .loadOlder {
   display: block;
   width: 100%;
-  margin: 14px 0 4px;
-  padding: 7px 10px;
+  margin: 12px 0 0;
+  padding: 8px 10px;
   background: transparent;
   color: var(--muted);
-  border: 1px dashed var(--border);
+  border: none;
   border-radius: 8px;
   font-family: inherit;
   font-size: 12px;
+  text-align: left;
   cursor: pointer;
 }
-.loadOlder:hover:not(:disabled),
-.loadOlder:focus-visible {
+.loadOlder:hover:not(:disabled) {
+  background: var(--row-hover);
   color: var(--text);
-  border-color: var(--accent);
-  outline: none;
 }
 .loadOlder:disabled {
   cursor: default;
 }
 
-/* Conversations list (no bullets, option-like items) */
+/* Conversations list (no bullets) */
 .conversationList {
   list-style: none;
   padding: 0;
-  margin: 6px 0 0 0;
+  margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px; /* mobile default spacing */
-  overflow-x: hidden;            /* ensure no horizontal scroll appears */
-}
-/* Desktop/tablet: a tiny bit more spacing */
-@media (min-width: 761px) {
-  .conversationList {
-    gap: 8px;
-  }
+  gap: 2px;
 }
 
-/* Conversation container with border/background */
 .conversationItem {
   position: relative;
   width: 100%;
-  background: var(--surface);          /* align with .modelSelect */
-  color: var(--text);
-  border: 1px solid var(--border);
+  color: var(--text-soft);
   border-radius: 8px;
-  box-sizing: border-box;        /* prevent border overflow */
   display: grid;
   grid-template-columns: 1fr auto auto; /* title area + cost (active item only) + kebab area */
   align-items: center;
-  font-size: 13px;               /* keep the previous font size */
-}
-.conversationItem.pinned {
-  border-color: var(--accent);
+  font-size: 13px;
 }
 .conversationItem:hover,
 .conversationItem:focus-within {
-  border-color: var(--amber);    /* outline effect without glow to avoid clip */
-  background: #0d1424;
+  background: var(--row-hover);
+  color: var(--text);
 }
 .conversationItem.active {
-  border-color: var(--amber);
+  background: var(--row-active);
+  color: var(--text);
 }
 
 /* Inner main button (title area) */
@@ -453,7 +433,8 @@
   text-align: left;
   background: transparent;
   border: none;
-  padding: 6px 10px;
+  border-radius: 8px;
+  padding: 7px 10px;
   color: inherit;
   font: inherit;
   cursor: pointer;
@@ -471,7 +452,8 @@
   white-space: nowrap;
 }
 
-/* Kebab (ellipsis) button, always visible on the right */
+/* Kebab (ellipsis) button on the right. With a mouse, it shows on the active
+   conversation and the one under the pointer; on touch screens, on all. */
 .kebabBtn {
   grid-column: 3 / 4;
   background: transparent;
@@ -483,8 +465,8 @@
   padding: 0;
   border-radius: 6px;
   cursor: pointer;
-  /* Its center is 16px from the item's right edge, in line with the select chevrons */
-  margin-right: 1px;
+  /* Its center is 16px from the item's right edge, in line with the dropdowns' chevrons */
+  margin-right: 2px;
   /* A line like the title's, on the same baseline: the dots sit half the cap height above it */
   font: inherit;
 }
@@ -493,19 +475,18 @@
   vertical-align: calc(0.5cap - 3px); /* 3px: half the dots' height */
 }
 .kebabBtn:hover,
-.kebabBtn:focus-visible {
-  color: var(--text);
-  outline: 1px solid var(--border);
-  outline-offset: 0;
+.kebabBtn[aria-expanded="true"] { color: var(--text); }
+@media (hover: hover) {
+  .conversationItem:not(:hover, :focus-within, .active) .kebabBtn:not([aria-expanded="true"]) { opacity: 0; }
 }
 
 /* Context menu: fixed to viewport with very high z-index */
 .menu {
   position: fixed;               /* detach from scrolling/overflow containers */
   min-width: 180px;
-  background: var(--surface);
+  background: var(--raised);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 6px;
   display: flex;
   flex-direction: column;
@@ -538,7 +519,7 @@
 }
 .menuItem:hover,
 .menuItem:focus-visible {
-  background: var(--surface-hover);
+  background: var(--row-active);
 }
 .menuDanger {
   color: #f87171;
@@ -567,37 +548,7 @@
   margin: 10px 0 0;
   font-size: 12px;
   color: var(--muted);
-  padding: 4px 0;
-}
-
-/* Footer nav button at the bottom */
-.sidebarFooter {
-  padding-top: 10px;
-}
-.footerButton {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 8px 10px;
-  font-size: 13px;
-  text-decoration: none;
-  justify-content: center;
-}
-.footerButton:hover,
-.footerButton:focus-visible {
-  background: var(--surface-hover);
-  outline: none;
-}
-.footerButtonIcon {
-  display: inline-flex;
-}
-.footerButtonLabel {
-  line-height: 1;
+  padding: 4px 10px;
 }
 
 @media (min-width: 861px) {
@@ -606,22 +557,41 @@
   }
 }
 
-/* Small screens: the banner has the toggle and the footer's link (see
-   AppShell.tsx). The sidebar opens below it, and is out of view when collapsed. */
+/* Small screens: the banner has the toggle (see AppShell.tsx). The sidebar
+   opens over the page, below it, and is out of view when collapsed. */
 @media (max-width: 860px) {
   .sidebar {
     --collapsed-width: 0px;
     top: var(--banner-height);
     height: calc(100dvh - var(--banner-height));
+    padding-top: 0;
   }
-  .sidebarToggle,
-  .sidebarFooter {
-    display: none;
+  /* Inside what scrolls, so that it scrolls up to the banner */
+  .sidebarContent { padding-top: 12px; }
+  .sidebar:not(.collapsed) { box-shadow: 0 8px 28px -4px rgba(0,0,0,0.55); }
+  .sidebarToggle { display: none; }
+}
+
+/* Where there is little height for the conversations, all of the sidebar scrolls
+   as one, and the links and selects above them scroll out of view */
+@media (max-width: 860px), (max-height: 560px) {
+  .sidebarContent {
+    overflow-y: auto;
+    scrollbar-width: none;
   }
-  .sidebar.collapsed .divider,
-  .sidebar.collapsed .modelBlock,
-  .sidebar.collapsed .sidebarTitle,
-  .sidebar.collapsed .userEmail {
-    display: none;
+  .sidebarScrollArea {
+    flex: none;
+    overflow: visible;
+    margin-right: 0;
+    padding-right: 0;
   }
+  .conversationsHeader { position: static; }
+}
+
+/* Easier to hit with a finger */
+@media (pointer: coarse) {
+  .navLink,
+  .pickerTrigger { height: 38px; }
+  .conversationMainBtn { padding-block: 10px; }
+  .kebabBtn { height: 36px; }
 }

@@ -1,8 +1,9 @@
-/* Account page. The page column comes from chat/Chat.module.css (.chatArea). */
+/* The account and secrets pages. The page column comes from chat/Chat.module.css
+   (.chatArea), and the inputs and buttons from components/Form.module.css. */
 .accountArea {
   max-width: 760px;
   width: 100%;
-  gap: 16px;
+  gap: 32px;
 }
 
 @media (min-width: 1024px) {
@@ -12,53 +13,70 @@
   }
 }
 
-/* Page header: title and email, log out button on the right */
-.header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 4px;
-}
-.headerText {
-  min-width: 0;
-}
-.title {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-}
-.subtitle {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-
-/* Cards */
-.card {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 20px;
+/* Rows that belong together, such as the providers */
+.group {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.dangerCard {
-  border-color: rgba(248, 113, 113, 0.25);
+
+/* A setting: what it is on the left, with an icon, and its fields on the right */
+.row {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 0 16px;
+}
+.rowName {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-soft);
+}
+.rowName > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.keySaved {
+  display: inline-flex;
+  margin-left: -2px;
+  color: #22c55e;
+}
+@media (max-width: 600px) {
+  .row { grid-template-columns: minmax(0, 1fr); }
 }
 
-.sectionTitle {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
+/* A field with its buttons */
+.inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.email {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.formActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.formActions .status { margin-right: auto; }
 
 .help {
   margin: 0;
@@ -67,165 +85,55 @@
   line-height: 1.45;
 }
 .help a {
-  color: var(--accent);
+  color: var(--link);
+  text-decoration: none;
 }
 .help a:hover {
-  color: var(--accent-hover);
-}
-.help code {
-  font-family: var(--font-mono);
-  font-size: 0.92em;
+  color: var(--link-hover);
+  text-decoration: underline;
 }
 
-/* One provider inside the providers card */
-.provider {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-.providerHeader {
+/* Saved secrets: the handle, what it is for, and the buttons */
+.secret {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 10px;
+  min-height: 42px;
+  margin-inline: -10px;
+  padding: 2px 4px 2px 10px;
+  border-radius: 8px;
 }
-.providerName {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.badge {
-  padding: 3px 9px 4px;
-  font-size: 11px;
-  border-radius: 100px;
-  background: #1e293b;
-  border: 1px solid #334155;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
+/* The one being edited, between the others */
+.secret + .row { margin-top: 8px; }
+.row + .secret { margin-top: 16px; }
+.secret:hover { background: var(--row-hover); }
+.secret > svg {
+  flex: none;
   color: var(--muted);
-  white-space: nowrap;
 }
-.badgeOn {
-  color: #4ade80;
-  background: #0f2a1a;
-  border-color: #166534;
-}
-
-/* Input with its buttons on one row; wraps on narrow screens */
-.inlineForm {
+.secretText {
+  flex: 1;
   display: flex;
-  gap: 8px;
   flex-wrap: wrap;
-}
-.inlineForm .input {
-  flex: 1 1 220px;
-  width: auto;
+  align-items: baseline;
+  gap: 2px 14px;
   min-width: 0;
-}
-
-/* Stacked form (change password) */
-.form {
-  display: grid;
-  gap: 12px;
-  max-width: 420px;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.label {
-  font-size: 12px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  font-weight: 600;
-  color: var(--muted);
-}
-.formActions {
-  display: flex;
-  gap: 8px;
-}
-
-.input {
-  width: 100%;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-family: inherit;
-  font-size: 14px;
-  outline: none;
-}
-.input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-.input::placeholder {
-  color: var(--muted);
-}
-.input:disabled {
-  opacity: 0.6;
-}
-
-/* Buttons, matching the agents page */
-.primaryBtn,
-.secondaryBtn,
-.dangerBtn {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  padding: 8px 12px;
-  font-family: inherit;
-  font-size: 14px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.primaryBtn { background: #1d2a44; }
-.primaryBtn:hover:not(:disabled) { background: #223152; }
-.secondaryBtn:hover:not(:disabled) { background: var(--surface-hover); }
-.dangerBtn {
-  background: #2a0f14;
-  border-color: rgba(248, 113, 113, 0.35);
-  color: #f87171;
-}
-.dangerBtn:hover:not(:disabled) { background: #3a141b; }
-.primaryBtn:disabled,
-.secondaryBtn:disabled,
-.dangerBtn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-/* Secrets: handles in the code font, descriptions in a field that grows downwards */
-.secretHandle {
-  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
-.textarea {
-  resize: vertical;
-  min-height: 60px;
-  line-height: 1.4;
+.secretHandle {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 400;
 }
 
-/* Result of the last action in a card */
+/* Result of the last action */
 .status {
   margin: 0;
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .statusSuccess { color: #4ade80; }
 .statusWarning { color: #fbbf24; }
 .statusError { color: #f87171; }
-
-@media (max-width: 760px) {
-  .card {
-    padding: 16px;
-  }
-}

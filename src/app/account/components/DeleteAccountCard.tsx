@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { TrashIcon } from "@/components/icons";
+import form from "@/components/Form.module.css";
 import styles from "../Account.module.css";
 import StatusLine, { type Status } from "./StatusLine";
 
@@ -40,29 +42,35 @@ export default function DeleteAccountCard() {
   }
 
   return (
-    <section className={`${styles.card} ${styles.dangerCard}`} aria-labelledby="delete-title">
-      <h2 id="delete-title" className={styles.sectionTitle}>
+    <section className={styles.row} aria-labelledby="delete-title">
+      <h2 id="delete-title" className={styles.rowName}>
+        <TrashIcon />
         Delete account
       </h2>
-      <p className={styles.help}>
-        Permanently deletes your account, conversations, agents and saved API keys. Enter your password to confirm.
-      </p>
-      <form className={styles.inlineForm} onSubmit={submit} noValidate>
-        <input
-          className={styles.input}
-          type="password"
-          aria-label="Password"
-          placeholder="Your password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          disabled={busy}
-        />
-        <button type="submit" className={styles.dangerBtn} disabled={busy || !password}>
-          {busy ? "Deleting..." : "Delete account"}
-        </button>
-      </form>
-      <StatusLine status={status} />
+      <div className={styles.fields}>
+        <form className={styles.inline} onSubmit={submit} noValidate>
+          <input
+            className={form.input}
+            type="password"
+            aria-label="Password"
+            placeholder="Your password, to confirm"
+            // Typed to confirm, so browsers must not fill it in
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            disabled={busy}
+          />
+          <button
+            type="submit"
+            className={`${form.button} ${form.danger}`}
+            disabled={busy || !password}
+            title="Deletes your account with all conversations, agents and API keys"
+          >
+            {busy ? "Deleting..." : "Delete"}
+          </button>
+        </form>
+        <StatusLine status={status} />
+      </div>
     </section>
   );
 }

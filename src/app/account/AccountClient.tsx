@@ -3,15 +3,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
+import { LogOutIcon, UserIcon } from "@/components/icons";
+import form from "@/components/Form.module.css";
 import { useConversationList } from "@/hooks/useConversationList";
-import { useLastChatHref } from "@/hooks/useLastChat";
 import { DEFAULT_SELECTION } from "@/lib/selection";
 import type { ProviderSettings } from "@/lib/providers";
-import type { SecretSummary, SessionUser } from "@/lib/types";
+import type { SessionUser } from "@/lib/types";
 import chatStyles from "../chat/Chat.module.css";
 import styles from "./Account.module.css";
 import ProvidersCard from "./components/ProvidersCard";
-import SecretsCard from "./components/SecretsCard";
 import PasswordCard from "./components/PasswordCard";
 import DeleteAccountCard from "./components/DeleteAccountCard";
 
@@ -19,18 +19,15 @@ export default function AccountClient({
   user,
   memberSince,
   initialProviderSettings,
-  initialSecrets,
 }: {
   user: SessionUser;
   memberSince: string | null;
   initialProviderSettings: ProviderSettings;
-  initialSecrets: SecretSummary[];
 }) {
   const router = useRouter();
 
   // Sidebar state (auth ensured by server)
   const conversationList = useConversationList();
-  const lastChatHref = useLastChatHref();
   const [sidebarSelection, setSidebarSelection] = useState(DEFAULT_SELECTION);
   const goToChat = () => router.push("/chat");
   const openInChat = (id: string) => router.push(`/chat?conversation=${encodeURIComponent(id)}`);
@@ -53,26 +50,26 @@ export default function AccountClient({
         activeConversationId: null,
         onNewConversation: goToChat,
         onOpenConversation: openInChat,
-        footerNavLabel: "Back to chat",
-        footerNavHref: lastChatHref,
       }}
     >
       <div className={`${chatStyles.chatArea} ${styles.accountArea}`}>
-        <header className={styles.header}>
-          <div className={styles.headerText}>
-            <h1 className={styles.title}>Account</h1>
-            <p className={styles.subtitle}>
+        <header className={styles.row}>
+          <h1 className={styles.rowName}>
+            <UserIcon />
+            Account
+          </h1>
+          <div className={styles.inline}>
+            <span className={styles.email} title={memberSince ? `Member since ${memberSince}` : undefined}>
               {user.email}
-              {memberSince && <> · Member since {memberSince}</>}
-            </p>
+            </span>
+            <button type="button" className={form.button} onClick={logOut} disabled={loggingOut}>
+              <LogOutIcon />
+              {loggingOut ? "Logging out..." : "Log out"}
+            </button>
           </div>
-          <button type="button" className={styles.secondaryBtn} onClick={logOut} disabled={loggingOut}>
-            {loggingOut ? "Logging out..." : "Log out"}
-          </button>
         </header>
 
         <ProvidersCard initialSettings={initialProviderSettings} />
-        <SecretsCard initialSecrets={initialSecrets} />
         <PasswordCard />
         <DeleteAccountCard />
       </div>

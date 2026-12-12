@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 // The conversation open on the chat page, kept per browser tab, so the pages
-// that link back to the chat (agents, account) return to it
+// that link back to the chat return to it
 const KEY = "llmlynx:lastConversation";
 
 /** Keeps `id` as the chat to return to; null when a new conversation is open. */

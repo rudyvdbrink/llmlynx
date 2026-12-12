@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import styles from "./AppShell.module.css";
 import boxStyles from "./BoxButton.module.css";
-import { ChevronRightIcon, DunesIcon, RobotIcon, SpeechBubbleIcon, SpeechBubblePlusIcon } from "./icons";
-import Sidebar, { linksToAgents, type SidebarProps } from "./sidebar/Sidebar";
+import { ChevronRightIcon, DunesIcon, SpeechBubbleIcon, SpeechBubblePlusIcon } from "./icons";
+import Sidebar, { type SidebarProps } from "./sidebar/Sidebar";
+import { useLastChatHref } from "@/hooks/useLastChat";
 import { isSidebarOverlay, scrollRoom } from "@/lib/viewport";
 import { clamp, followDrag } from "@/lib/drag";
 
@@ -31,9 +34,8 @@ const SCROLL_SLACK_PX = 10;
  * reloads.
  *
  * Up to 860px a banner at the top has the buttons that open the sidebar,
- * start a new conversation, open the panel on the right, and follow the
- * sidebar's footer link (to the agents page, or back to the chat); the sidebar
- * and the panel open below it. Opening the sidebar there closes the panel, which would cover it.
+ * start a new conversation, open the panel on the right, and go back to the chat
+ * from the other pages; the sidebar and the panel open below it. Opening the sidebar there closes the panel, which would cover it.
  * The banner slides away while the page scrolls down.
  */
 export default function AppShell({
@@ -48,7 +50,8 @@ export default function AppShell({
   const rightOpen = !!right?.open;
   const [collapsed, setCollapsed] = useState(false);
   const pageRef = useRef<HTMLElement | null>(null);
-  const footerLink = !!sidebar.footerNavHref && !!sidebar.footerNavLabel;
+  const onChat = usePathname() === "/chat";
+  const chatHref = useLastChatHref();
 
   // The viewport width is unknown during server rendering, so the server always
   // renders the sidebar expanded and this corrects it once after hydration.
@@ -132,31 +135,24 @@ export default function AppShell({
         <button type="button" className={boxStyles.box} aria-label="New conversation" onClick={sidebar.onNewConversation}>
           <SpeechBubblePlusIcon className={boxStyles.icon} />
         </button>
-        {(right || footerLink) && (
-          <div className={styles.bannerEnd}>
-            {right && (
-              <button
-                type="button"
-                className={`${boxStyles.box} ${boxStyles.filled}`}
-                aria-label={right.open ? "Close the sandbox" : "Open the sandbox"}
-                aria-expanded={right.open}
-                onClick={() => right.onOpenChange(!right.open)}
-              >
-                <DunesIcon className={boxStyles.icon} />
-              </button>
-            )}
-            {footerLink && (
-              <a href={sidebar.footerNavHref} className={boxStyles.box} aria-label={sidebar.footerNavLabel}>
-                {linksToAgents(sidebar.footerNavHref) ? (
-                  // Drawn smaller in its box than the other icons, so a size up
-                  <RobotIcon size={20} />
-                ) : (
-                  <SpeechBubbleIcon className={boxStyles.icon} />
-                )}
-              </a>
-            )}
-          </div>
-        )}
+        <div className={styles.bannerEnd}>
+          {right && (
+            <button
+              type="button"
+              className={`${boxStyles.box} ${boxStyles.filled}`}
+              aria-label={right.open ? "Close the sandbox" : "Open the sandbox"}
+              aria-expanded={right.open}
+              onClick={() => right.onOpenChange(!right.open)}
+            >
+              <DunesIcon className={boxStyles.icon} />
+            </button>
+          )}
+          {!onChat && (
+            <Link href={chatHref} className={boxStyles.box} aria-label="Back to chat">
+              <SpeechBubbleIcon className={boxStyles.icon} />
+            </Link>
+          )}
+        </div>
       </header>
 
       {!collapsed && (

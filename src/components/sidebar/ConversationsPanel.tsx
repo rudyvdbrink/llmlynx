@@ -167,7 +167,6 @@ export default function ConversationsPanel({
     <div>
       {/* Stays at the top while the list scrolls */}
       <div className={styles.conversationsHeader}>
-        <p className={styles.sidebarTitle}>Conversations</p>
         <div className={styles.conversationSearchRow}>
           <div className={styles.conversationSearchBox}>
             <SearchIcon className={styles.conversationSearchIcon} />
@@ -175,6 +174,7 @@ export default function ConversationsPanel({
               type="search"
               className={styles.conversationSearch}
               aria-label="Search conversations"
+              placeholder="Search conversations"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               autoComplete="off"
@@ -206,7 +206,7 @@ export default function ConversationsPanel({
                 return (
                   <li key={c.id}>
                     <div
-                      className={`${styles.conversationItem} ${c.pinnedAt ? styles.pinned : ""} ${isActive ? styles.active : ""}`}
+                      className={`${styles.conversationItem} ${isActive ? styles.active : ""}`}
                       data-menu-root={c.id}
                     >
                       <button
