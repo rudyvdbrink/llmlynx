@@ -137,6 +137,19 @@ export type SecretSummary = {
   updatedAt: string;
 };
 
+// One of the user's skills as the agents page and the chat list it: without its text.
+export type SkillSummary = {
+  id: string;
+  name: string; // what agents load it by
+  description: string; // what it is for, which agents it is chosen for are told
+  command: string | null; // its slash command without the slash, such as "review"
+  createdAt: string;
+  updatedAt: string;
+};
+
+// A skill with its text, as the skills page edits it.
+export type SkillDetail = SkillSummary & { body: string };
+
 export type AgentSummary = {
   id: string;
   name: string;

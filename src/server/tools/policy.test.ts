@@ -114,3 +114,26 @@ describe("the tools of an agent", () => {
     expect(toolGuidance(toolsFor({ tools: ["web_search"] }, ["tools"]), 7)).not.toMatch(/!\[caption\]|carousel/);
   });
 });
+
+describe("the skills of an agent", () => {
+  const skills = [{ name: "Code review", description: "Reviewing a diff  for bugs." }];
+
+  it("gets load_skill with its skills, also without other tools", () => {
+    expect(names(toolsFor({ tools: [] }, ["tools"], false, true))).toEqual(["load_skill"]);
+    expect(names(toolsFor({ tools: null }, null, false, true))).toEqual(["load_skill"]);
+    expect(names(toolsFor({ tools: ["web_search"] }, ["tools"], false, true))).toEqual(["web_search", "read_result", "load_skill"]);
+    expect(names(toolsFor({ tools: ["web_search"] }, ["tools"]))).not.toContain("load_skill");
+  });
+
+  it("gets no load_skill on a model that cannot call tools", () => {
+    expect(toolsFor({ tools: [] }, [], false, true)).toEqual([]);
+  });
+
+  it("is told each skill's name and description in the system prompt", () => {
+    const guidance = toolGuidance(toolsFor({ tools: [] }, ["tools"], false, true), 7, [], skills);
+    expect(guidance).toMatch(/load it with load_skill before you start/);
+    expect(guidance).toContain("  - Code review: Reviewing a diff for bugs.");
+    // Nothing from outside to warn about
+    expect(guidance).not.toMatch(/Text from/);
+  });
+});

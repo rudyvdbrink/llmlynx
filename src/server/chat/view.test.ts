@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { addMessage, newConversation, newUser } from "@/test/db";
-import { saveCheckpointStep, saveMemory } from "./conversation";
+import { saveCheckpointStep, saveCommandSkill, saveMemory } from "./conversation";
 import { loadView, patchMetadata, STOPPED_RESULT, type AssistantMessage, type ToolMessage, type ViewMessage } from "./view";
 
 const AGENT = { tools: ["web_read", "read_file"] };
@@ -144,6 +144,20 @@ describe("what was reduced", () => {
     const cleared = (await loadView(conversationId, AGENT))[0];
     expect(cleared.content).toBe("Read the page.");
     expect("memory" in cleared).toBe(false);
+  });
+
+  it("gives a message the skill the user gave with its command, before their text and the working memory", async () => {
+    const { conversationId, userId } = await newChat("/review the diff");
+    await saveCommandSkill(userId, { name: "Code review", command: "review", body: "Look for bugs first." });
+    await saveMemory(userId, "[Working memory.]");
+    expect((await loadView(conversationId, PLAIN))[0].content).toBe(
+      '[The user gave you the skill "Code review" with /review. Follow these instructions for this task.]' +
+        "\n\nLook for bugs first.\n\n/review the diff\n\n[Working memory.]"
+    );
+
+    // Sent again without one, it has none
+    await saveCommandSkill(userId, null);
+    expect((await loadView(conversationId, PLAIN))[0].content).toBe("/review the diff\n\n[Working memory.]");
   });
 });
 

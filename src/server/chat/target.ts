@@ -9,6 +9,7 @@ import { getDefaultSystemPrompt } from "@/server/config";
 import { getApiConfig, getOllamaUrl, type ApiConfig } from "@/server/providers";
 import type { Redactor } from "@/server/redact";
 import { chatSecrets, type ChatSecrets } from "@/server/userSecrets";
+import { agentSkills, type AgentSkill } from "@/server/skills";
 import { fileTextBudget } from "@/server/files/history";
 import { toFunctionTools, type ToolDefinition } from "@/server/tools/definitions";
 import { toolGuidance, toolsFor } from "@/server/tools/policy";
@@ -28,7 +29,7 @@ export type Target = {
   modelKey: string;
   model: string;
   systemPrompt: string | null; // null: the model gets none (plain OpenAI and OpenRouter models)
-  agent: { settings: unknown; tools: unknown; maxToolCalls: number; secrets: unknown } | null; // set when the user chats with an agent
+  agent: { settings: unknown; tools: unknown; maxToolCalls: number; secrets: unknown; skills: unknown } | null; // set when the user chats with an agent
 };
 
 /** Works out which backend and model to use. Returns null if the agent is not the user's. */
@@ -42,7 +43,7 @@ export async function resolveTarget(userId: string, model: unknown, agentId: unk
       modelKey: toSelection("agent", agent.id),
       model: base.model,
       systemPrompt: agent.systemPrompt?.trim() || getDefaultSystemPrompt(),
-      agent: { settings: agent.settings, tools: agent.tools, maxToolCalls: agent.maxToolCalls, secrets: agent.secrets },
+      agent: { settings: agent.settings, tools: agent.tools, maxToolCalls: agent.maxToolCalls, secrets: agent.secrets, skills: agent.skills },
     };
   }
 
@@ -81,6 +82,8 @@ export type ChatSetup = {
   stored: RequestSetupInput;
   // The user's secrets: what is taken out of everything the model and the chat view get, and those the agent may fill in
   secrets: ChatSecrets;
+  // The skills of the agent: their names and descriptions are in the system prompt, load_skill gives their text
+  skills: AgentSkill[];
 };
 
 /** The setup of a chat with `target`, or why there cannot be one: the user has no key for its provider. */
@@ -96,12 +99,13 @@ export async function chatSetup(userId: string, target: Target): Promise<ChatSet
   const modelInfo = agent || kind !== "ollama" ? await getModelInfo(userId, kind, target.model) : null;
   const capabilities = agent ? (modelInfo?.capabilities ?? null) : null;
   const secrets = await chatSecrets(userId, agent?.secrets ?? null);
-  const tools = toolsFor(agent, capabilities, secrets.allowed.length > 0);
+  const skills = agent ? await agentSkills(userId, agent.skills) : [];
+  const tools = toolsFor(agent, capabilities, secrets.allowed.length > 0, skills.length > 0);
   const contextTokens =
     kind === "ollama" ? (agent?.settings as { num_ctx?: unknown } | undefined)?.num_ctx : (modelInfo?.contextLength ?? UNKNOWN_WINDOW);
   const maxToolCalls = agent?.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS;
   const systemPrompt =
-    target.systemPrompt !== null && tools.length ? `${target.systemPrompt}\n\n${toolGuidance(tools, maxToolCalls, secrets.allowed)}` : target.systemPrompt;
+    target.systemPrompt !== null && tools.length ? `${target.systemPrompt}\n\n${toolGuidance(tools, maxToolCalls, secrets.allowed, skills)}` : target.systemPrompt;
   const apiParams = agent && kind !== "ollama" ? apiRequestParams(kind, agent.settings, modelInfo) : undefined;
   const ollamaParams = agent && kind === "ollama" ? ollamaOptions(agent.settings) : undefined;
   return {
@@ -125,6 +129,7 @@ export async function chatSetup(userId: string, target: Target): Promise<ChatSet
       ...(tools.length ? { tools: toFunctionTools(tools) } : {}),
     },
     secrets,
+    skills,
   };
 }
 

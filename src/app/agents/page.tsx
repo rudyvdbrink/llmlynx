@@ -4,10 +4,18 @@ import { getLastUsedSelection } from "@/server/chat/conversation";
 import AgentsClient from "./AgentsClient";
 
 // Server component: protect the Agents page
-export default async function AgentsPage() {
+// ?agent=<id> opens that agent, such as when the user comes back from the skills page
+export default async function AgentsPage({ searchParams }: { searchParams: Promise<{ agent?: string | string[] }> }) {
   const user = await getCurrentUser();
   if (!user) {
     redirect("/login");
   }
-  return <AgentsClient initialUser={user} initialSelection={await getLastUsedSelection(user.id)} />;
+  const { agent } = await searchParams;
+  return (
+    <AgentsClient
+      initialUser={user}
+      initialSelection={await getLastUsedSelection(user.id)}
+      initialAgentId={typeof agent === "string" && agent ? agent : null}
+    />
+  );
 }

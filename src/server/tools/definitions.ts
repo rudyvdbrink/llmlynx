@@ -9,6 +9,7 @@ import type { FileCard } from "@/lib/files";
 import type { StepSecurity } from "@/lib/types";
 import type { ExpectedVersion } from "@/server/files/store";
 import type { SecuritySession } from "@/server/security/engine";
+import type { AgentSkill } from "@/server/skills";
 import type { ChatSecrets } from "@/server/userSecrets";
 import type { ToolServerId } from "./config";
 import { checkStart, checkUrl, shortUrl, shorten, toInteger, urlParameter } from "./args";
@@ -18,6 +19,7 @@ import { FILE_TOOLS } from "./fileTools";
 import type { ToolFile, ToolImage } from "./mcp";
 import { MEMORY_TOOLS } from "./memoryTools";
 import { SANDBOX_TOOLS } from "./sandboxTools";
+import { SKILL_TOOLS } from "./skillTools";
 
 export type ToolCapability = "tools" | "vision";
 
@@ -79,7 +81,8 @@ export type ToolResult = {
  * of text its result may have. `security` is the chat's security checks (see
  * server/security/engine.ts); without it, nothing is checked. `secrets` are
  * the user's secrets (see server/userSecrets.ts): what is taken out of every
- * result, and those the agent may fill in.
+ * result, and those the agent may fill in. `skills` are those the agent can
+ * load (see server/skills.ts).
  */
 export type ToolCallContext = {
   userId: string;
@@ -89,6 +92,7 @@ export type ToolCallContext = {
   signal: AbortSignal;
   security?: SecuritySession | null;
   secrets?: ChatSecrets;
+  skills?: AgentSkill[];
 };
 
 /**
@@ -317,7 +321,7 @@ const WEB_TOOLS: ToolDefinition[] = [
   },
 ];
 
-export const TOOL_DEFINITIONS: ToolDefinition[] = [...WEB_TOOLS, ...BROWSER_TOOLS, ...FILE_TOOLS, ...CODE_TOOLS, ...SANDBOX_TOOLS, ...MEMORY_TOOLS];
+export const TOOL_DEFINITIONS: ToolDefinition[] = [...WEB_TOOLS, ...BROWSER_TOOLS, ...FILE_TOOLS, ...CODE_TOOLS, ...SANDBOX_TOOLS, ...MEMORY_TOOLS, ...SKILL_TOOLS];
 
 /** The tools in the format of the `tools` request field, which Ollama, Chat Completions and OpenRouter share. */
 export function toFunctionTools(tools: ToolDefinition[]) {

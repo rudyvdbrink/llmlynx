@@ -7,6 +7,8 @@ import { jsonError, readJsonObject } from "@/server/http";
 import { optionFamily, validateAgentSettings } from "@/lib/agentSettings";
 import { validateAgentSecrets, validateAgentTools, validateMaxToolCalls } from "@/lib/agentTools";
 import { ownSecretIds } from "@/server/userSecrets";
+import { ownSkillIds } from "@/server/skills";
+import { validateAgentSkills } from "@/lib/skills";
 import { parseBaseModel } from "@/lib/selection";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -23,7 +25,7 @@ export async function GET(_req: Request, ctx: Ctx) {
   return NextResponse.json({ agent });
 }
 
-// PATCH /api/agents/:id -> update name/baseModel/systemPrompt/settings/tools/maxToolCalls/secrets
+// PATCH /api/agents/:id -> update name/baseModel/systemPrompt/settings/tools/maxToolCalls/secrets/skills
 export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const user = await getCurrentUser();
@@ -73,6 +75,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
     const secrets = validateAgentSecrets(body.secrets);
     if (!secrets.ok) return jsonError(secrets.message, 400);
     data.secrets = await ownSecretIds(user.id, secrets.value);
+  }
+  if (body.skills !== undefined) {
+    const skills = validateAgentSkills(body.skills);
+    if (!skills.ok) return jsonError(skills.message, 400);
+    data.skills = await ownSkillIds(user.id, skills.value);
   }
 
   try {

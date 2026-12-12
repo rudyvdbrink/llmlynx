@@ -46,6 +46,7 @@ export type ToolName =
   | BrowserToolName
   | "browser_click_point"
   | "load_secret"
+  | "load_skill"
   | "share_file"
   | "view_image"
   | "undo_file"

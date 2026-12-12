@@ -921,6 +921,117 @@
   .thinkingChevron { transition: none; }
 }
 
+/* ===== Slash commands: what the command being typed does (see Composer.tsx) ===== */
+
+/* Over the messages, just above the composer, without moving them */
+.commandBubble {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 1;
+  /* The commands in one column, what they do in the next */
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  max-width: min(100%, 520px);
+  /* Many commands scroll, so that each stays in reach */
+  max-height: min(45vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.commandOption {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  column-gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.commandOption:hover,
+.commandOptionActive { background: var(--surface-hover); }
+.commandName {
+  font-family: var(--font-mono);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+/* The start of a long description */
+.commandHelp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* The command that will be applied, before the text on its first line. Clicks beside
+   the remove button go to the textarea under it. */
+.commandChipLayer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.commandChip {
+  position: absolute;
+  /* Centred on the first line */
+  top: 9px;
+  left: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 18px);
+  height: 28px;
+  padding: 0 3px 0 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  border-radius: 999px;
+  background: #1d2f55;
+  color: #fff;
+  font-size: 13px;
+  line-height: 20px;
+}
+.commandChipName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+.commandChipRemove {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: color-mix(in srgb, #fff 65%, transparent);
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* Taps a little around it count too */
+.commandChipRemove::after {
+  content: "";
+  position: absolute;
+  inset: -6px -8px -6px -4px;
+}
+.commandChipRemove:hover,
+.commandChipRemove:focus-visible { color: #fff; background: rgba(255, 255, 255, 0.14); outline: none; }
+
 /* ===== Files: attached in the composer, and as cards in messages ===== */
 
 /* In the composer, above the text */

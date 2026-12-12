@@ -6,6 +6,8 @@ import { jsonError, optionalString, readJsonObject } from "@/server/http";
 import { validateAgentSettings } from "@/lib/agentSettings";
 import { validateAgentSecrets, validateAgentTools, validateMaxToolCalls } from "@/lib/agentTools";
 import { ownSecretIds } from "@/server/userSecrets";
+import { ownSkillIds } from "@/server/skills";
+import { validateAgentSkills } from "@/lib/skills";
 
 // GET /api/agents -> list current user's agents
 export async function GET() {
@@ -30,7 +32,8 @@ export async function GET() {
 
 // POST /api/agents -> create a new agent
 // body: { name: string, baseModel: string, systemPrompt?: string, settings?: AgentSettings,
-//        tools?: AgentToolName[], maxToolCalls?: number, secrets?: string[] (ids of the user's secrets) }
+//        tools?: AgentToolName[], maxToolCalls?: number, secrets?: string[] (ids of the user's secrets),
+//        skills?: string[] (ids of the user's skills) }
 // `baseModel` is a selection of a provider's model, or a plain Ollama model name.
 // Tools are off unless the body turns them on.
 export async function POST(req: Request) {
@@ -54,6 +57,8 @@ export async function POST(req: Request) {
   if (!maxToolCalls.ok) return jsonError(maxToolCalls.message, 400);
   const secrets = validateAgentSecrets(body.secrets);
   if (!secrets.ok) return jsonError(secrets.message, 400);
+  const skills = validateAgentSkills(body.skills);
+  if (!skills.ok) return jsonError(skills.message, 400);
 
   try {
     const agent = await prisma.agent.create({
@@ -66,6 +71,7 @@ export async function POST(req: Request) {
         tools: tools.value,
         maxToolCalls: maxToolCalls.value,
         secrets: await ownSecretIds(user.id, secrets.value),
+        skills: await ownSkillIds(user.id, skills.value),
       },
       select: AGENT_SELECT,
     });

@@ -55,6 +55,8 @@ body {
 html[data-dragging] { user-select: none; }
 html[data-dragging="x"] * { cursor: col-resize !important; }
 html[data-dragging="y"] * { cursor: row-resize !important; }
+/* And a chip (SkillChips.tsx) */
+html[data-dragging="chip"] * { cursor: grabbing !important; }
 html[data-dragging] iframe { pointer-events: none; }
 
 /* While the panel on the right is open (AppShell.tsx): on phones it covers the page, which keeps its place under it */

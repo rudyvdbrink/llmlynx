@@ -13,6 +13,7 @@ import type { Prisma } from "@prisma/client";
 import type { ContextFill } from "@/lib/types";
 import { prisma } from "@/server/db/prisma";
 import { addFiles, HISTORY_ATTACHMENT_SELECT, type FileHistoryOptions, type HistoryAttachment } from "@/server/files/history";
+import { skillText } from "@/server/skills";
 import type { ReadFact } from "@/server/tools/definitions";
 import type { ToolImage } from "@/server/tools/mcp";
 import type { StoredToolCall } from "./conversation";
@@ -396,7 +397,11 @@ export async function loadView(conversationId: string, options: ViewOptions): Pr
 
   await addUserFiles(users, options.files);
   for (const { message, row } of users) {
-    const meta = (row.metadata ?? {}) as { memory?: unknown; memoryCleared?: unknown };
+    const meta = (row.metadata ?? {}) as { memory?: unknown; memoryCleared?: unknown; skill?: { name?: unknown; command?: unknown; body?: unknown } };
+    // A skill the user gave with its command goes before their text (see saveCommandSkill)
+    const name = asText(meta.skill?.name);
+    const body = asText(meta.skill?.body);
+    if (name && body) message.content = [skillText({ name, body }, asText(meta.skill?.command)), message.content].filter(Boolean).join("\n\n");
     const memory = meta.memoryCleared === true ? undefined : asText(meta.memory);
     if (!memory) continue;
     message.content = withMemory(message.content, memory);

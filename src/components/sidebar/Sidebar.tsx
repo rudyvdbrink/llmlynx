@@ -31,7 +31,7 @@ export interface SidebarProps {
 }
 
 /** Whether the footer links to the agents page: then it shows a robot, else a speech bubble (back to the chat). On small screens the banner has it (see AppShell.tsx). */
-export const linksToAgents = (href?: string) => href === "/agents";
+export const linksToAgents = (href?: string) => href?.split("?")[0] === "/agents";
 
 export default function Sidebar({
   collapsed,
