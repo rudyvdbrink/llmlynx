@@ -23,6 +23,7 @@ model User {
   uploads          Upload[]
   securityEvents   SecurityEvent[]
   secrets          UserSecret[]
+  skills           Skill[]
 }
 
 model Session {
@@ -328,6 +329,9 @@ model Agent {
   // Ids of the user's secrets (UserSecret) the agent may fill into web pages with load_secret.
   // null or []: none, the default
   secrets      Json?
+  // Ids of the user's skills (Skill) the agent is told about and may load with load_skill.
+  // null or []: none, the default
+  skills       Json?
 
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -367,4 +371,24 @@ model UserSecret {
   updatedAt      DateTime @updatedAt
 
   @@unique([userId, handle])
+}
+
+// Instructions the user wrote for a kind of task, such as reviewing code (see
+// server/skills.ts). An agent the skill is chosen for is told its name and
+// description, and reads its text with load_skill when a task calls for it.
+// Its slash command, typed at the start of a message, puts the text in that
+// message for the model, in any chat.
+model Skill {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String   // what agents load it by, such as "Code review"
+  description String   @default("") // what it is for: agents it is chosen for get this in their system prompt
+  body        String   // the instructions the model gets when it loads the skill
+  command     String?  // its slash command without the slash, such as "review"; null: none
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, name])
+  @@unique([userId, command])
 }

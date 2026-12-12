@@ -189,6 +189,23 @@ export async function saveMemory(messageId: string, memory: string | null): Prom
 }
 
 /**
+ * Stores the skill the user message `messageId` gave with its slash command,
+ * as it is now, or with null that it gave none. The model gets its text with
+ * the message (see view.ts), also when the skill changes later.
+ */
+export async function saveCommandSkill(messageId: string, skill: { name: string; command: string; body: string } | null): Promise<void> {
+  const row = await prisma.message.findUnique({ where: { id: messageId }, select: { metadata: true } });
+  if (!row) return;
+  const { skill: _skill, ...rest } = (row.metadata as Record<string, unknown> | null) ?? {};
+  if (!skill && _skill === undefined) return;
+  const metadata = { ...rest, ...(skill ? { skill } : {}) };
+  await prisma.message.update({
+    where: { id: messageId },
+    data: { metadata: Object.keys(metadata).length ? (metadata as Prisma.InputJsonObject) : Prisma.DbNull },
+  });
+}
+
+/**
  * Stores a checkpoint as the conversation's next step: a system step whose
  * text is the summary the model gets in place of the steps up to `meta.upTo`
  * (see checkpoint.ts). It is not a message: the conversation keeps its date.

@@ -5,9 +5,11 @@ import styles from "./Chat.module.css";
 import AppShell from "@/components/AppShell";
 import { useProviderModels } from "@/hooks/useModelCatalog";
 import { rememberChat } from "@/hooks/useLastChat";
+import { useSkillList } from "@/hooks/useSkillList";
 import { DEFAULT_MODELS, hasModel } from "@/lib/providers";
 import { parseSelection, toSelection } from "@/lib/selection";
 import { SANDBOX_TOOL_NAMES } from "@/lib/agentTools";
+import { BUILTIN_COMMANDS, type SlashCommand } from "@/lib/skills";
 import type { SessionUser } from "@/lib/types";
 import { useConversations } from "./hooks/useConversations";
 import { useChat, type Returned } from "./hooks/useChat";
@@ -43,6 +45,15 @@ export default function ChatClientPage({
   // Only agents take files
   const chosen = parseSelection(selection);
   const accept = useAttachAccept(chosen.kind === "agent" ? chosen.value : null);
+  // The slash commands the composer offers: the chat's own, then those of the user's skills
+  const skills = useSkillList();
+  const commands = useMemo<SlashCommand[]>(
+    () => [
+      ...BUILTIN_COMMANDS,
+      ...(skills ?? []).flatMap((s) => (s.command ? [{ command: s.command, description: s.description || s.name }] : [])),
+    ],
+    [skills]
+  );
   // Bumped to remount the composer, which clears its draft.
   const [composerKey, setComposerKey] = useState(0);
 
@@ -232,7 +243,9 @@ export default function ChatClientPage({
             context={context}
             returned={returned}
             onSend={send}
+            commands={commands}
             onCompact={compact}
+            onClear={handleNewConversation}
             onCancel={cancel}
           />
         </div>

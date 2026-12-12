@@ -22,7 +22,16 @@ import type { Checkpoint, JobInfo, QueueItem } from "@/lib/types";
 import { createBudget } from "./budget";
 import { makeCheckpoint, SummaryFailed } from "./checkpoint";
 import type { ContextConfig } from "./context";
-import { createAssistantReply, messageFiles, resolveConversation, saveCheckpointStep, saveMemory, saveUserMessage } from "./conversation";
+import { commandSkill } from "@/server/skills";
+import {
+  createAssistantReply,
+  messageFiles,
+  resolveConversation,
+  saveCheckpointStep,
+  saveCommandSkill,
+  saveMemory,
+  saveUserMessage,
+} from "./conversation";
 import { addConversationCost } from "./cost";
 import { isRunning, lastReplyWent, ndjsonLine, runningCount, runningJob, startJob, stopJob, takeFailure } from "./jobs";
 import { memoryInView, workingMemory } from "./memory";
@@ -136,6 +145,8 @@ async function startReply({
   const room = (files: { name: string; size: number }[]) => roomError(current, files);
   const sent = uploads.length ? { userId, ids: uploads, problem, room } : null;
   const { messageId, position } = await saveUserMessage(conversationId, message, target.modelKey, requestId, sent);
+  // A message that starts with the slash command of one of the user's skills gives the model that skill
+  await saveCommandSkill(messageId, await commandSkill(userId, message));
 
   const userFiles = await messageFiles(messageId);
   const reply = createAssistantReply({
@@ -162,7 +173,7 @@ async function startReply({
       tools,
       maxToolCalls,
       forAgent: !!agent,
-      toolContext: { userId, textBudget: textBudget(setup.contextTokens), conversationId, vision, security, secrets: setup.secrets },
+      toolContext: { userId, textBudget: textBudget(setup.contextTokens), conversationId, vision, security, secrets: setup.secrets, skills: setup.skills },
     };
     // The working memory goes out with the user's message, and stays with it. A message only gets a
     // copy when it changed: the model has the one before in view

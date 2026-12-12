@@ -265,6 +265,7 @@
 /* The previous model's answer, until the new model's arrives. The delay keeps
    a quick answer from making the page flicker. */
 .toolList,
+.skillsBody,
 .optionsBody {
   transition: opacity 0.15s ease;
 }
@@ -353,6 +354,207 @@
 }
 .secretsEmpty a:hover {
   color: var(--accent-hover);
+}
+
+/* Skills (SkillChips.tsx): a box of chips for those the agent has, and one for the others */
+.skillZones {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+}
+@media (max-width: 900px) {
+  .skillZones {
+    grid-template-columns: 1fr;
+  }
+}
+.skillZone {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.skillZoneHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  margin-bottom: 8px;
+}
+.skillZoneHead .optionGroupTitle,
+.skillZoneHead .toolOptionReason {
+  margin: 0;
+  line-height: 18px;
+}
+/* As high as with a row of chips when it has none */
+.skillZoneBox {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  min-height: 58px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+/* Where the chip being dragged can go, and when it is over it */
+.skillZoneTarget {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.skillZoneOver {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: var(--accent);
+}
+.skillZoneEmpty {
+  align-self: center;
+  padding-inline: 4px;
+  font-size: 13px;
+  line-height: 36px;
+  color: var(--muted);
+}
+.skillItem {
+  display: inline-flex;
+  max-width: 100%;
+}
+.skillChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 7px 15px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  /* Holding a finger on it shows its card, not the browser's own menu */
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.skillChip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.skillChipOn {
+  padding-right: 8px;
+  background: #1d2f55;
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  color: #fff;
+}
+/* The cross of a selected chip, like the one of a command in the composer */
+.skillChipRemove {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: color-mix(in srgb, #fff 65%, transparent);
+}
+.skillChip[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (hover: hover) {
+  .skillChip:not([aria-disabled="true"]):hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .skillChipOn:not([aria-disabled="true"]):hover {
+    background: #243a68;
+    color: #fff;
+  }
+  .skillChipOn:not([aria-disabled="true"]) .skillChipRemove:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+  }
+}
+.skillChipDragged {
+  opacity: 0.35;
+}
+/* The chip that goes along with the pointer */
+.skillGhost {
+  position: fixed;
+  z-index: 1000;
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  color: var(--text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+/* What a chip's skill is, next to the chip */
+.skillCard {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(320px, calc(100vw - 16px));
+  margin: 0;
+  padding: 12px;
+  overflow: visible;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  animation: fadeIn 0.12s ease;
+}
+/* Over the gap to the chip, so that the mouse can cross it */
+.skillCard::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
+  z-index: -1;
+}
+.skillCardText {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.skillCardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+}
+.skillCardCommand,
+.skillCardNone {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.skillCardCommand {
+  font-family: var(--font-mono);
+  color: var(--link);
+  overflow-wrap: anywhere;
+}
+.skillCardEdit {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+/* The button to the skills page is a link */
+.linkBtn {
+  display: inline-block;
+  text-decoration: none;
 }
 
 .toolHint,
@@ -504,11 +706,13 @@
   .optionsCollapse,
   .optionsChevron,
   .toolList,
+  .skillsBody,
   .optionsBody {
     transition: none;
   }
   .optionsFadeIn,
-  .optionsLoadingPill {
+  .optionsLoadingPill,
+  .skillCard {
     animation: none;
   }
 }

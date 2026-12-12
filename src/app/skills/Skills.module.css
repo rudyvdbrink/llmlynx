@@ -1,0 +1,14 @@
+/* The skills page uses the agents page's styles (Agents.module.css); these are its own */
+
+/* Commands are typed as they are used */
+.command {
+  font-family: var(--font-mono);
+}
+
+/* A short description; the text gets the most room */
+.description {
+  min-height: 84px;
+}
+.body {
+  min-height: 360px;
+}

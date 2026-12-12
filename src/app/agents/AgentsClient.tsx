@@ -8,6 +8,7 @@ import { CheckIcon } from "@/components/icons";
 import ModelPicker, { type PickerItem } from "@/components/sidebar/ModelPicker";
 import sidebarStyles from "@/components/sidebar/Sidebar.module.css";
 import { useConversationList } from "@/hooks/useConversationList";
+import { useSkillList } from "@/hooks/useSkillList";
 import { useLastChatHref } from "@/hooks/useLastChat";
 import {
   notifyAgentsChanged,
@@ -38,11 +39,13 @@ import {
 } from "@/lib/agentTools";
 import { DEFAULT_MODELS, hasModel, isProviderReady, PROVIDER_LABELS, PROVIDERS, type ProviderId } from "@/lib/providers";
 import { DEFAULT_SELECTION, parseBaseModel, toSelection } from "@/lib/selection";
+import { validateAgentSkills } from "@/lib/skills";
 import type { AgentSummary, SecretSummary, SessionUser } from "@/lib/types";
 import chatStyles from "../chat/Chat.module.css";
 import styles from "./Agents.module.css";
 import Collapsible from "./Collapsible";
 import OptionsPanel from "./OptionsPanel";
+import SkillChips from "./SkillChips";
 import { useBaseModelInfo } from "./useBaseModelInfo";
 import { ToolStepIcon } from "../chat/components/ToolLine";
 
@@ -61,9 +64,12 @@ const newOptions = (): Record<OptionFamily, AgentSettings> => ({ ollama: DEFAULT
 export default function AgentsClient({
   initialUser,
   initialSelection,
+  initialAgentId,
 }: {
   initialUser: SessionUser;
   initialSelection: string | null;
+  // The agent to open, such as when the user comes back from the skills page
+  initialAgentId: string | null;
 }) {
   const router = useRouter();
 
@@ -94,6 +100,9 @@ export default function AgentsClient({
   // The user's secrets (null until they are in), and the ids of those the agent may use; none until checked
   const [secretList, setSecretList] = useState<SecretSummary[] | null>(null);
   const [secretIds, setSecretIds] = useState<string[]>([]);
+  // The user's skills (null until they are in), and the ids of the agent's; none until checked
+  const skillList = useSkillList();
+  const [skillIds, setSkillIds] = useState<string[]>([]);
   // Whether the Ollama context window is the base model's default (half of what it supports), which
   // follows the model when it changes, or a value the user set
   const [numCtxAuto, setNumCtxAuto] = useState(true);
@@ -207,6 +216,7 @@ export default function AgentsClient({
     setTools([]);
     setMaxToolCalls(DEFAULT_MAX_TOOL_CALLS);
     setSecretIds([]);
+    setSkillIds([]);
   }
 
   async function loadAgent(id: string) {
@@ -238,10 +248,21 @@ export default function AgentsClient({
       setMaxToolCalls(savedMax.ok ? savedMax.value : DEFAULT_MAX_TOOL_CALLS);
       const savedSecrets = validateAgentSecrets(a.secrets);
       setSecretIds(savedSecrets.ok ? savedSecrets.value : []);
+      const savedSkills = validateAgentSkills(a.skills);
+      setSkillIds(savedSkills.ok ? savedSkills.value : []);
     } catch (err) {
       setError((err as Error)?.message || "Failed to load agent");
     }
   }
+
+  // The agent the page was opened for, such as from the skills page; the address does not keep it
+  useEffect(() => {
+    if (!initialAgentId) return;
+    window.history.replaceState(null, "", "/agents");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is the external system this follows
+    void loadAgent(initialAgentId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
+  }, []);
 
   function onPickBaseModel(value: string) {
     setError(null);
@@ -278,6 +299,7 @@ export default function AgentsClient({
         tools,
         maxToolCalls,
         secrets: secretIds,
+        skills: skillIds,
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -574,6 +596,40 @@ export default function AgentsClient({
               </div>
             </div>
             {windowHint && <p className={styles.toolHint}>{windowHint}</p>}
+          </div>
+        </Collapsible>
+
+        <Collapsible title="Skills">
+          <div className={styles.collapsibleStack}>
+            {skillList?.length === 0 && (
+              <p className={styles.secretsEmpty}>
+                No skills yet. A skill is instructions for a kind of task: this agent is told what each of its skills
+                is for, and loads one when a task calls for it.
+              </p>
+            )}
+            {!!skillList?.length && (
+              <div className={`${styles.skillsBody} ${infoLoading ? styles.toolListLoading : ""}`}>
+                <SkillChips
+                  skills={skillList}
+                  selectedIds={skillIds}
+                  onSelect={(id, on) => setSkillIds((prev) => (on ? [...prev, id] : prev.filter((other) => other !== id)))}
+                  // Loaded with a tool call: the base model must be able to call tools
+                  unavailable={toolAvailability?.find((t) => t.name === "load_skill" && !t.available)?.reason ?? null}
+                  disabled={saving}
+                  editHref={(id) =>
+                    `/skills?skill=${encodeURIComponent(id)}${agentId ? `&agent=${encodeURIComponent(agentId)}` : ""}`
+                  }
+                />
+              </div>
+            )}
+            <div>
+              <Link
+                href={agentId ? `/skills?agent=${encodeURIComponent(agentId)}` : "/skills"}
+                className={`${styles.secondaryBtn} ${styles.linkBtn}`}
+              >
+                New skill
+              </Link>
+            </div>
           </div>
         </Collapsible>
 
