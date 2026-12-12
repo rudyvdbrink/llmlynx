@@ -63,7 +63,7 @@
 .messageRow.user .bubble {
   background: var(--bubble-user);
   color: var(--bubble-user-text);
-  border: 1px solid #1f2937;
+  padding: 11px 13px;
   border-radius: 8px 8px 2px 8px;
 }
 
@@ -170,6 +170,7 @@
   border: none;
   outline: none;
   color: var(--text);
+  font-family: inherit;
   font-size: 15px;
   line-height: 24px;
   caret-color: var(--accent);
@@ -186,7 +187,21 @@
   .composer textarea { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 }
 
-.composer textarea::placeholder { color: var(--muted); }
+/* What an empty composer says, in the textarea's font and place. A long agent
+   name is cut off before the buttons (Composer.tsx measures their room). */
+.composerHint {
+  position: absolute;
+  top: 11px;
+  left: 14px;
+  right: var(--actions-room, 48px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 24px;
+  pointer-events: none;
+}
 
 /* A hidden copy of the text, right under the textarea's and wrapped as it is (see fit in
    Composer.tsx). The chips in it show. */
@@ -202,6 +217,7 @@
 /* On iPhones and iPads, a textarea has 3px more on either side of its text */
 @supports (-webkit-touch-callout: none) {
   .composerMirror { border-inline: 3px solid transparent; }
+  .composerHint { margin-left: 3px; }
 }
 
 /* Beside the last line, 1px lower than its middle, so a line above stays clear

@@ -27,14 +27,14 @@
   /* --field over --bg, for a native select: Firefox opens a white list on one that is see-through */
   --field-solid: #151a23;
   --row-hover: rgba(148, 178, 230, 0.06);
-  --row-active: rgba(148, 178, 230, 0.13);
+  --row-active: #182030;
   --text-soft: #c3cdda;
   /* What floats over them: menus and lists */
   --raised: #141e31;
 
   --scrollbar: #2a3446;
 
-  /* Sidebar on wide screens: its width, and the grip left in view when collapsed */
+  /* Sidebar on wide screens: its width, and when collapsed, the room beside the page for the button that opens it */
   --sidebar-width: 304px;
   --sidebar-grip: 32px;
 
@@ -43,8 +43,9 @@
 
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 
-  /* Bubbles (can be used in multiple pages if desired) */
-  --bubble-user: #111827;
+  /* Bubbles (can be used in multiple pages if desired): the color of the active conversation
+     in the sidebar, which is --row-active over --panel */
+  --bubble-user: #182030;
   --bubble-user-text: #e5e7eb;
 }
 

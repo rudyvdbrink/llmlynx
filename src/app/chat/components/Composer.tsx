@@ -62,6 +62,7 @@ function deleteDraft(id: string) {
 export default function Composer({
   isStreaming,
   agentId,
+  asked,
   accept,
   context,
   returned,
@@ -74,6 +75,7 @@ export default function Composer({
 }: {
   isStreaming: boolean;
   agentId: string | null;
+  asked?: string; // whom the empty composer says to ask
   accept: AttachAccept | null;
   context: ContextFill | null;
   returned: { key: number; items: Returned[] } | null;
@@ -142,6 +144,8 @@ export default function Composer({
     const end = endRef.current;
     const actions = actionsRef.current;
     if (!ta || !box || !mirror || !end || !actions) return;
+    // Where the hint has to stop (see Chat.module.css)
+    box.style.setProperty("--actions-room", `${box.clientWidth - actions.offsetLeft + BUTTON_GAP}px`);
     const style = getComputedStyle(ta);
     const line = parseFloat(style.lineHeight);
     for (const key of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing", "tabSize", "paddingLeft", "paddingRight"] as const) {
@@ -403,6 +407,7 @@ export default function Composer({
     sendNow();
   }
 
+  const hint = isStreaming ? "Answering..." : asked ? `Ask ${asked}...` : "Ask...";
   const sendable = !!input.trim() || attached.some((a) => a.status === "ready" || a.status === "checking");
 
   /** Changes the text, with the cursor at `at` in it. */
@@ -563,10 +568,16 @@ export default function Composer({
               e.preventDefault();
               addFiles([...e.clipboardData.files]);
             }}
-            placeholder={isStreaming ? "Answering..." : "Ask the llynx..."}
             aria-label="Message"
+            aria-placeholder={hint}
             rows={1}
           />
+          {/* Not the textarea's own placeholder: most browsers do not cut off a long one, which runs under the buttons */}
+          {!shown.text && (
+            <div className={styles.composerHint} aria-hidden="true">
+              {hint}
+            </div>
+          )}
           <div className={styles.commandChipLayer} aria-hidden="true">
             <div ref={mirrorRef} className={styles.composerMirror}>
               {shown.chips.map((chip, i) => (

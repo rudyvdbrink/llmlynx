@@ -1,12 +1,12 @@
 /* Sidebar container */
 .sidebar {
-  --collapsed-width: var(--sidebar-grip); /* desktop collapsed grip */
+  --collapsed-width: var(--sidebar-grip); /* only the button that opens it stays */
   position: fixed;
   top: 0;
   left: 0;
   height: 100dvh;
   width: 280px;
-  background: var(--panel);
+  background-color: var(--panel);
   border-right: 1px solid var(--border);
   padding: 46px 10px 0; /* the toggle is above the content */
   display: flex;
@@ -16,12 +16,23 @@
   transform: translateX(0);
   transition:
     transform 0.38s cubic-bezier(.4,0,.2,1),
+    background-color 0.38s ease,
+    border-color 0.38s ease,
     box-shadow 0.28s ease;
   will-change: transform;
 }
 
 .sidebar.collapsed {
   transform: translateX(calc(-100% + var(--collapsed-width)));
+}
+/* The button is all that shows of it, and all that takes clicks */
+@media (min-width: 861px) {
+  .sidebar.collapsed {
+    background-color: transparent;
+    border-color: transparent;
+    pointer-events: none;
+  }
+  .sidebar.collapsed .sidebarToggle { pointer-events: auto; }
 }
 
 /* Sidebar content area */
@@ -124,8 +135,9 @@
 .navLink[aria-current] { background: var(--row-active); color: var(--text); }
 .navLink[aria-current] .rowIcon { color: var(--text); }
 
-/* A phone on its side: one line of icons, which leaves room for the conversations */
-@media (max-height: 560px) {
+/* A phone on its side: one line of icons, which leaves room for the conversations.
+   Not an upright one whose keyboard opens, as the links would move under the finger. */
+@media (max-height: 560px) and (min-width: 600px) {
   .nav { flex-direction: row; }
   .navLink { flex: 1; justify-content: center; }
   .navLabel { display: none; }
@@ -552,10 +564,28 @@
     --collapsed-width: 0px;
     top: var(--banner-height);
     height: calc(100dvh - var(--banner-height));
-    padding-top: 12px;
+    padding-top: 0;
   }
+  /* Inside what scrolls, so that it scrolls up to the banner */
+  .sidebarContent { padding-top: 12px; }
   .sidebar:not(.collapsed) { box-shadow: 0 8px 28px -4px rgba(0,0,0,0.55); }
   .sidebarToggle { display: none; }
+}
+
+/* Where there is little height for the conversations, all of the sidebar scrolls
+   as one, and the links and selects above them scroll out of view */
+@media (max-width: 860px), (max-height: 560px) {
+  .sidebarContent {
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .sidebarScrollArea {
+    flex: none;
+    overflow: visible;
+    margin-right: 0;
+    padding-right: 0;
+  }
+  .conversationsHeader { position: static; }
 }
 
 /* Easier to hit with a finger */

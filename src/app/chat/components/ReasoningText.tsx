@@ -8,17 +8,12 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import tableStyles from "../Table.module.css";
 import ImageLink from "./ImageLink";
+import { isMath, MATH } from "./mathText";
 
 // Reasoning is rendered as markdown, but it is written less carefully than a
 // reply: "11*23" means multiplication, "~5" means about five, "$5" a price.
 // prepareMarkdown() sets code and math aside, escapes what is not meant as
 // formatting, and gives the math to remark-math in a form it cannot misread.
-
-// Math as models write it: $$…$$ and \[…\] are display math, \(…\) and $…$
-// inline. A single $ opens only when not followed by a space, and closes only
-// when not preceded by a space or followed by a digit, so "$5 and $10" is text.
-const MATH =
-  /(?<!\\)\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<![\\$])\$(?=[^\s$])((?:\\\$|[^$\n])*?[^\s\\$])\$(?![\d$])/g;
 
 // Stars between operands, as in 11*23, (a+b)*(c+d) or x**2, multiply; they do not emphasize
 const OPERATOR_STARS = /(?<=[\p{L}\p{N})\]}])\*+(?=[\p{L}\p{N}(\[{])/gu;
@@ -39,6 +34,8 @@ function prepareMarkdown(text: string): string {
   type Group = string | undefined;
   md = md.replace(MATH, (match: string, dollars: Group, brackets: Group, parens: Group, dollar: Group, offset: number, whole: string) => {
     const inline = parens ?? dollar;
+    // Between single dollars can also be text, such as two amounts of money
+    if (dollar !== undefined && !isMath(dollar)) return match;
     if (inline !== undefined) return inline.trim() ? setAside(`$$${inline}$$`) : match;
     const tex = (dollars ?? brackets ?? "").trim();
     if (!tex) return match;

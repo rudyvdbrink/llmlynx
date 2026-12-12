@@ -13,54 +13,8 @@ import CopyButton from "./CopyButton";
 import ImageFigure from "./ImageFigure";
 import rehypeCommandChips from "./commandChips";
 import rehypeImageGroups from "./imageGroups";
+import { prepareMath } from "./mathText";
 import { InlineImage } from "./ReplyImages";
-
-/**
- * Normalize TeX-style delimiters \( ... \) and \[ ... \] in the raw markdown
- * to $ ... $ and $$ ... $$ so remark-math can parse them.
- * We temporarily stash fenced and inline code so we don't touch them.
- */
-function normalizeTeXDelimiters(input: string): string {
-  const BLOCK_TOKEN_START = "";
-  const INLINE_TOKEN_START = "";
-  const TOKEN_END = "";
-  const stash: string[] = [];
-
-  // Stash fenced code blocks ```...```
-  let text = input.replace(/```[\s\S]*?```/g, (m) => {
-    const id = stash.push(m) - 1;
-    return `${BLOCK_TOKEN_START}${id}${TOKEN_END}`;
-  });
-
-  // Stash inline code `...`
-  text = text.replace(/`[^`]*`/g, (m) => {
-    const id = stash.push(m) - 1;
-    return `${INLINE_TOKEN_START}${id}${TOKEN_END}`;
-  });
-
-  // remark-math reads $$ ... $$ within a line as inline math. A \[ ... \] or
-  // $$ ... $$ that fills its own line(s) becomes a $$ block, so it renders as
-  // display math (which scrolls sideways when it is too wide).
-  const toBlock = (_: string, indent: string, inner: string) => `${indent}$$\n${indent}${inner.trim()}\n${indent}$$`;
-  text = text.replace(/^([ \t]*)\\\[([\s\S]*?)\\\][ \t]*$/gm, toBlock);
-  text = text.replace(/^([ \t]*)\$\$((?:(?!\$\$)[^\n])+)\$\$[ \t]*$/gm, toBlock);
-
-  // Replace the remaining \[ ... \] -> $$ ... $$  and  \( ... \) -> $ ... $
-  text = text.replace(/\\\[([\s\S]*?)\\\]/g, (_: string, inner: string) => `$$${inner}$$`);
-  text = text.replace(/\\\(([\s\S]*?)\\\)/g, (_: string, inner: string) => `$${inner}$`);
-
-  // Restore stashed segments
-  text = text.replace(
-    new RegExp(`${BLOCK_TOKEN_START}(\\d+)${TOKEN_END}`, "g"),
-    (_: string, n: string) => stash[Number(n)]
-  );
-  text = text.replace(
-    new RegExp(`${INLINE_TOKEN_START}(\\d+)${TOKEN_END}`, "g"),
-    (_: string, n: string) => stash[Number(n)]
-  );
-
-  return text;
-}
 
 const LANGUAGE_CLASS = /language-([a-z0-9+\-]+)/i;
 
@@ -114,7 +68,8 @@ const COMPONENTS: Components = {
   figure: ImageFigure,
 };
 
-const REMARK_PLUGINS: Options["remarkPlugins"] = [remarkMath, remarkGfm, remarkBreaks];
+// Only $$…$$ is math: prepareMath() decides what a single $ means
+const REMARK_PLUGINS: Options["remarkPlugins"] = [[remarkMath, { singleDollarTextMath: false }], remarkGfm, remarkBreaks];
 const REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [[rehypeKatex, { throwOnError: false }], rehypeHighlight, rehypeImageGroups];
 
 /**
@@ -127,7 +82,7 @@ const urlTransform: UrlTransform = (url, key, node) =>
 
 /** The text of a message. The slash commands `commands` in it, in a message of the user, show as chips. */
 function MarkdownMessage({ content, commands }: { content: string; commands?: string[] }) {
-  const normalized = useMemo(() => normalizeTeXDelimiters(content), [content]);
+  const normalized = useMemo(() => prepareMath(content), [content]);
   const rehypePlugins = useMemo<Options["rehypePlugins"]>(
     () => (commands?.length ? [...REHYPE_PLUGINS, [rehypeCommandChips, { commands, className: chatStyles.commandTag }]] : REHYPE_PLUGINS),
     [commands]
