@@ -11,6 +11,7 @@ import tableStyles from "../Table.module.css";
 import chatStyles from "../Chat.module.css";
 import CopyButton from "./CopyButton";
 import ImageFigure from "./ImageFigure";
+import rehypeCommandChips from "./commandChips";
 import rehypeImageGroups from "./imageGroups";
 import { InlineImage } from "./ReplyImages";
 
@@ -114,7 +115,7 @@ const COMPONENTS: Components = {
 };
 
 const REMARK_PLUGINS: Options["remarkPlugins"] = [remarkMath, remarkGfm, remarkBreaks];
-const REHYPE_PLUGINS: Options["rehypePlugins"] = [[rehypeKatex, { throwOnError: false }], rehypeHighlight, rehypeImageGroups];
+const REHYPE_PLUGINS: NonNullable<Options["rehypePlugins"]> = [[rehypeKatex, { throwOnError: false }], rehypeHighlight, rehypeImageGroups];
 
 /**
  * URLs as react-markdown keeps them, and also an image's source with the
@@ -124,11 +125,16 @@ const REHYPE_PLUGINS: Options["rehypePlugins"] = [[rehypeKatex, { throwOnError: 
 const urlTransform: UrlTransform = (url, key, node) =>
   node.tagName === "img" && key === "src" && /^\s*(?:sandbox|file|attachment):/i.test(url) ? url : defaultUrlTransform(url);
 
-function MarkdownMessage({ content }: { content: string }) {
+/** The text of a message. The slash commands `commands` in it, in a message of the user, show as chips. */
+function MarkdownMessage({ content, commands }: { content: string; commands?: string[] }) {
   const normalized = useMemo(() => normalizeTeXDelimiters(content), [content]);
+  const rehypePlugins = useMemo<Options["rehypePlugins"]>(
+    () => (commands?.length ? [...REHYPE_PLUGINS, [rehypeCommandChips, { commands, className: chatStyles.commandTag }]] : REHYPE_PLUGINS),
+    [commands]
+  );
 
   return (
-    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={COMPONENTS} urlTransform={urlTransform}>
+    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehypePlugins} components={COMPONENTS} urlTransform={urlTransform}>
       {normalized}
     </ReactMarkdown>
   );

@@ -42,7 +42,7 @@ const labels = (running: string, done: string, failed: string) => (_args: Args, 
  * it takes out of what it returns (before it cuts any text short) and covers
  * in screenshots. Stores the files it returns in the sandbox: a file that is
  * flagged for an injection takes the place of the whole result, as
- * web_fetch's would.
+ * web_fetch's would, until the user marks it fine.
  */
 async function browse(name: string, args: Args, ctx: ToolCallContext): Promise<ToolResult> {
   let out;
@@ -62,30 +62,44 @@ async function browse(name: string, args: Args, ctx: ToolCallContext): Promise<T
   const images = out.images.filter((i) => IMAGE_TYPES.includes(i.mimeType) && i.data.length <= MAX_IMAGE_BASE64);
   const files: ToolFile[] = [];
   const notes: string[] = [];
+  const fine: string[] = [];
   const pageUrl = /^URL: (\S+)/m.exec(out.text)?.[1] ?? "";
-  for (const file of out.files) {
-    const stored = await storeDownload(
-      { data: Buffer.from(file.data, "base64"), name: file.name, type: file.mimeType, url: pageUrl || file.name },
-      ctx,
-      { tool: name }
-    );
-    if (stored.outcome === "flagged" && stored.flag === "injection") return stored.result;
-    if (stored.outcome === "flagged") {
-      notes.push(
-        stored.flag === "virus"
-          ? `The file the page downloaded, ${file.name}, was discarded: it was flagged as malware.`
-          : `The file the page downloaded, ${file.name}, could not be checked for safety, so it was not kept.`
-      );
-    } else if (stored.outcome === "stored") {
-      files.push(stored.file);
-      notes.push(stored.text);
-    } else {
-      notes.push(stored.outcome === "same" ? stored.text : `The file the page downloaded was not kept: ${stored.text}`);
-    }
-  }
   // The server's own line about a download says what the sandbox now has
   const text = out.text.replace(/^Downloaded: .*$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
-  return { text: notes.length ? `${text}\n\n${notes.join("\n\n")}` : text, images, files, error: false };
+
+  /** The result, once the files from the one at `next` on are stored */
+  async function storeFrom(next: number): Promise<ToolResult> {
+    for (let i = next; i < out!.files.length; i++) {
+      const file = out!.files[i];
+      const stored = await storeDownload(
+        { data: Buffer.from(file.data, "base64"), name: file.name, type: file.mimeType, url: pageUrl || file.name },
+        ctx,
+        { tool: name }
+      );
+      if (stored.outcome === "stored") {
+        files.push(stored.file);
+        notes.push(stored.text);
+      } else if (stored.outcome !== "flagged") {
+        notes.push(stored.outcome === "same" ? stored.text : `The file the page downloaded was not kept: ${stored.text}`);
+      } else if (stored.flag === "injection") {
+        return stored.withheld((kept) => {
+          files.push(kept.file);
+          notes.push(kept.text);
+          // The page itself is still scanned
+          fine.push(kept.text);
+          return storeFrom(i + 1);
+        });
+      } else {
+        notes.push(
+          stored.flag === "virus"
+            ? `The file the page downloaded, ${file.name}, was discarded: it was flagged as malware.`
+            : `The file the page downloaded, ${file.name}, could not be checked for safety, so it was not kept.`
+        );
+      }
+    }
+    return { text: notes.length ? `${text}\n\n${notes.join("\n\n")}` : text, images, files, error: false, ...(fine.length ? { fine } : {}) };
+  }
+  return storeFrom(0);
 }
 
 /** The file names a browser_upload call gives: a list, or one name; each once. */

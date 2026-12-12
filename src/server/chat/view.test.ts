@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { addMessage, newConversation, newUser } from "@/test/db";
-import { saveCheckpointStep, saveCommandSkill, saveMemory } from "./conversation";
+import { saveCheckpointStep, saveCommandSkills, saveMemory } from "./conversation";
 import { loadView, patchMetadata, STOPPED_RESULT, type AssistantMessage, type ToolMessage, type ViewMessage } from "./view";
 
 const AGENT = { tools: ["web_read", "read_file"] };
@@ -146,18 +146,22 @@ describe("what was reduced", () => {
     expect("memory" in cleared).toBe(false);
   });
 
-  it("gives a message the skill the user gave with its command, before their text and the working memory", async () => {
-    const { conversationId, userId } = await newChat("/review the diff");
-    await saveCommandSkill(userId, { name: "Code review", command: "review", body: "Look for bugs first." });
+  it("gives a message the skills the user gave with their commands, before their text and the working memory", async () => {
+    const { conversationId, userId } = await newChat("/review the diff, then /proofread it");
+    await saveCommandSkills(userId, [
+      { name: "Code review", command: "review", body: "Look for bugs first." },
+      { name: "Proofread", command: "proofread", body: "Keep the tone." },
+    ]);
     await saveMemory(userId, "[Working memory.]");
     expect((await loadView(conversationId, PLAIN))[0].content).toBe(
       '[The user gave you the skill "Code review" with /review. Follow these instructions for this task.]' +
-        "\n\nLook for bugs first.\n\n/review the diff\n\n[Working memory.]"
+        '\n\nLook for bugs first.\n\n[The user gave you the skill "Proofread" with /proofread. Follow these instructions for this task.]' +
+        "\n\nKeep the tone.\n\n/review the diff, then /proofread it\n\n[Working memory.]"
     );
 
     // Sent again without one, it has none
-    await saveCommandSkill(userId, null);
-    expect((await loadView(conversationId, PLAIN))[0].content).toBe("/review the diff\n\n[Working memory.]");
+    await saveCommandSkills(userId, []);
+    expect((await loadView(conversationId, PLAIN))[0].content).toBe("/review the diff, then /proofread it\n\n[Working memory.]");
   });
 });
 

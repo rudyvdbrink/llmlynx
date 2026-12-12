@@ -1,32 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styles from "../Chat.module.css";
 import { isNarrowViewport, scrollRoom } from "@/lib/viewport";
 import { PaperclipIcon, XIcon } from "@/components/icons";
 import { acceptAttribute, fileKind, fileProblem, formatSize, MAX_FILES_PER_MESSAGE, type AttachAccept } from "@/lib/files";
-import { splitCommand, type SlashCommand } from "@/lib/skills";
+import { cutOut, findCommands, withoutCommand, type SlashCommand } from "@/lib/skills";
 import type { ContextFill } from "@/lib/types";
 import type { Returned, SentFile } from "../hooks/useChat";
 import { composerDrop } from "../hooks/useAutoScroll";
+import { AFTER, completeCommand, editText, plainText, showCommands, toPlain, toShown, typedCommand, type Chip } from "./commandText";
 import ContextIndicator from "./ContextIndicator";
 import { TypeIcon } from "./FileCards";
-
-// /compact, alone or with what to keep after it: not a message, but the request to summarise the
-// conversation for the model (see server/chat/checkpoint.ts)
-const COMPACT = /^\/compact(?:\s+([\s\S]*))?$/i;
-// /clear: starts a new chat
-const CLEAR = /^\/clear$/i;
-// A command being typed: a word after a slash, and nothing after it yet
-const TYPED_COMMAND = /^\/(\S*)$/;
-
-/** The commands the text could be, for the bubble above the composer: those that start with the word being typed. */
-function commandMatches(text: string, commands: SlashCommand[]): { matches: SlashCommand[]; word: string } {
-  const match = TYPED_COMMAND.exec(text);
-  if (!match) return { matches: [], word: "" };
-  const word = match[1].toLowerCase();
-  return { matches: commands.filter((c) => c.command.startsWith(word)), word };
-}
 
 // How long a note about a file that cannot be attached stays
 const NOTE_MS = 5000;
@@ -37,10 +22,6 @@ const NOT_CHECKED = "The file could not be checked; try again in a moment";
 const MAX_HEIGHT = 240;
 // The least room between the text on the last line and the first button
 const BUTTON_GAP = 8;
-// Between a command's chip and the text after it
-const CHIP_GAP = 8;
-// With less room than this beside the chip, where words would break, the text starts on the line below it
-const CHIP_ROOM = 120;
 // The icons in the buttons
 const ICON_SIZE = 20;
 
@@ -74,15 +55,17 @@ function deleteDraft(id: string) {
 // While a reply streams (`isStreaming`), a message the user sends waits for it
 // to end (see useChat.ts), and the button stops the reply while nothing is typed.
 // `returned` are messages the user took back from waiting, which come back
-// here, before what is typed. While a word after a slash is typed, a bubble
-// above the composer says what the `commands` it could be do. The command that
-// will be applied is a chip before the text, not part of what the textarea holds.
+// here, before what is typed, and `draft` is what the composer starts with.
+// While a command is typed, anywhere in the text, a bubble above the composer
+// says what the `commands` it could be do. Those that will be applied are
+// chips in the text (see commandText.ts).
 export default function Composer({
   isStreaming,
   agentId,
   accept,
   context,
   returned,
+  draft,
   commands,
   onSend,
   onCompact,
@@ -94,24 +77,28 @@ export default function Composer({
   accept: AttachAccept | null;
   context: ContextFill | null;
   returned: { key: number; items: Returned[] } | null;
+  draft: string;
   commands: SlashCommand[];
   onSend: (text: string, files: SentFile[]) => void;
-  onCompact: (keep: string) => void; // /compact was sent, with what to keep after it
-  onClear: () => void; // /clear was sent
+  // /compact was sent: not a message, but the request to summarise the conversation for the model (see
+  // server/chat/checkpoint.ts), with the rest of the text as what to keep
+  onCompact: (keep: string) => void;
+  onClear: (rest: string) => void; // /clear was sent, which starts a new chat, with the rest of the text
   onCancel: () => void;
 }) {
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(draft);
+  // Where the cursor is in it; null while text is selected
+  const [cursor, setCursor] = useState<number | null>(null);
+  const known = useMemo(() => commands.map((c) => c.command), [commands]);
+  // What the textarea has: the text with room for the chips
+  const shown = useMemo(() => showCommands(input, known), [input, known]);
+  // Where the cursor goes in that, after a change that the textarea did not make itself
+  const moveTo = useRef<number | null>(null);
   // The command the arrow keys picked in the bubble, and the text at which Escape closed it
   const [picked, setPicked] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const typedCommand = commandMatches(input, commands);
-  const bubble = dismissed === input ? [] : typedCommand.matches;
-  // `input` is the whole text; the textarea has what comes after the chip's command
-  const { command: chip, rest: shown } = splitCommand(input, commands);
-  const chipText = chip ? `/${chip.command} ` : "";
-  const chipRef = useRef<HTMLSpanElement | null>(null);
-  // Where the cursor goes when typing made a chip of the start of the text, or text of a chip
-  const caret = useRef<number | null>(null);
+  const typing = dismissed === input ? null : typedCommand(input, shown, cursor);
+  const bubble = typing ? commands.filter((c) => c.command.startsWith(typing.word)) : [];
   const active = Math.min(picked, bubble.length - 1);
   const bubbleRef = useRef<HTMLDivElement | null>(null);
   const [attached, setAttached] = useState<Attached[]>([]);
@@ -123,9 +110,10 @@ export default function Composer({
   const waitingRef = useRef(false);
   const [note, setNote] = useState<string | null>(null);
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
-  // The textarea's box, the hidden copy of its text, and the buttons at its bottom right (see fit)
+  // The textarea's box, the hidden copy of its text and the end of that, and the buttons at its bottom right (see fit)
   const inputRef = useRef<HTMLDivElement | null>(null);
   const mirrorRef = useRef<HTMLDivElement | null>(null);
+  const endRef = useRef<HTMLSpanElement | null>(null);
   const actionsRef = useRef<HTMLDivElement | null>(null);
   // The text when the textarea was last fitted to it
   const typed = useRef("");
@@ -133,9 +121,9 @@ export default function Composer({
   const noteTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const canAttach = !!accept && !!agentId && (accept.documents || accept.images);
 
-  // The chip scrolls along with the text it is on the first line of
-  const placeChip = useCallback(() => {
-    if (chipRef.current && textAreaRef.current) chipRef.current.style.transform = `translateY(${-textAreaRef.current.scrollTop}px)`;
+  // The chips scroll along with the text
+  const placeChips = useCallback(() => {
+    if (mirrorRef.current && textAreaRef.current) mirrorRef.current.style.transform = `translateY(${-textAreaRef.current.scrollTop}px)`;
   }, []);
 
   /**
@@ -145,42 +133,27 @@ export default function Composer({
    * line of room goes below it (as padding, which also scrolls), so the end of
    * the text never goes under them. Scrolled back, lines pass behind them (see
    * Chat.module.css). A copy of the text in a hidden element (the mirror) says
-   * where the last line ends.
+   * where the last line ends. Its chips do show, over the commands in the textarea.
    */
   const fit = useCallback(() => {
     const ta = textAreaRef.current;
     const box = inputRef.current;
     const mirror = mirrorRef.current;
+    const end = endRef.current;
     const actions = actionsRef.current;
-    if (!ta || !box || !mirror || !actions) return;
+    if (!ta || !box || !mirror || !end || !actions) return;
     const style = getComputedStyle(ta);
     const line = parseFloat(style.lineHeight);
     for (const key of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing", "tabSize", "paddingLeft", "paddingRight"] as const) {
       mirror.style[key] = style[key];
     }
-    // The first line starts after the chip, or below it
-    const chip = chipRef.current;
-    const chipEnd = chip ? chip.offsetLeft + chip.offsetWidth : 0;
-    const beside = chip && ta.clientWidth - chipEnd - CHIP_GAP >= CHIP_ROOM;
-    ta.style.textIndent = mirror.style.textIndent = beside ? `${chipEnd + CHIP_GAP - parseFloat(style.paddingLeft)}px` : "";
-    ta.style.paddingTop = chip && !beside ? `${chip.offsetTop + chip.offsetHeight + BUTTON_GAP / 2}px` : "";
     // Without the scrollbar, where the text wraps
     mirror.style.width = `${ta.clientWidth}px`;
-    mirror.textContent = ta.value;
-    const end = document.createElement("span");
-    end.textContent = "\u200b";
-    mirror.append(end);
     const text = mirror.offsetHeight;
     const runsUnder = end.offsetLeft > actions.offsetLeft - BUTTON_GAP;
     // The padding below the text (see Chat.module.css), and a line more when it runs under the buttons
-    const above = Math.max(line, text) + parseFloat(style.paddingTop);
-    let below = parseFloat(style.getPropertyValue("--padding-below")) + (runsUnder ? line : 0);
-    // A long chip reaches as far as the buttons, and is a little higher than its line: it stays clear of them too
-    if (chip && chipEnd > actions.offsetLeft - BUTTON_GAP) {
-      const buttons = box.clientHeight - actions.offsetTop;
-      below = Math.max(below, chip.offsetTop + chip.offsetHeight + BUTTON_GAP / 2 + buttons - above);
-    }
-    const content = above + below;
+    const below = parseFloat(style.getPropertyValue("--padding-below")) + (runsUnder ? line : 0);
+    const content = Math.max(line, text) + parseFloat(style.paddingTop) + below;
     const max = Math.min(MAX_HEIGHT, window.innerHeight * 0.4);
     const scrolls = content > max;
 
@@ -193,12 +166,12 @@ export default function Composer({
     // Typing at the end: the end shows in full, with the room below it
     if (scrolls && ta.value !== typed.current && ta.selectionEnd === ta.value.length) ta.scrollTop = ta.scrollHeight;
     typed.current = ta.value;
-    placeChip();
+    placeChips();
     if (fromEnd < composerDrop(ta)) window.scrollTo(0, scrollRoom() - fromEnd);
-  }, [placeChip]);
+  }, [placeChips]);
 
-  // Again when the text or its chip changes, and when the buttons beside it do
-  useLayoutEffect(fit, [fit, input, chipText, context, canAttach, isStreaming, waiting]);
+  // Again when the text or its chips change, and when the buttons beside it do
+  useLayoutEffect(fit, [fit, shown, context, canAttach, isStreaming, waiting]);
 
   // The command the arrow keys are at stays in view
   useEffect(() => {
@@ -206,9 +179,17 @@ export default function Composer({
   }, [picked]);
 
   useLayoutEffect(() => {
-    if (caret.current !== null) textAreaRef.current?.setSelectionRange(caret.current, caret.current);
-    caret.current = null;
-  }, [input]);
+    if (moveTo.current !== null) textAreaRef.current?.setSelectionRange(moveTo.current, moveTo.current);
+    moveTo.current = null;
+  });
+
+  // With a draft, the user goes on typing after it (not on mobile, where focus opens the keyboard)
+  useEffect(() => {
+    const ta = textAreaRef.current;
+    if (!ta?.value || isNarrowViewport()) return;
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }, []);
 
   // And when the box gets narrower or wider
   useEffect(() => {
@@ -259,10 +240,13 @@ export default function Composer({
     if (!returned || returned.key === restored.current) return;
     restored.current = returned.key;
     const content = returned.items.map((item) => item.content.trim()).filter(Boolean).join("\n\n");
-    // A command alone lost the space after it, which makes it a chip
-    const text = TYPED_COMMAND.test(content) ? `${content} ` : content;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the messages come back from the server, outside the composer
-    if (text) setInput((typed) => (typed.trim() ? `${text}\n\n${typed}` : text));
+    // A command at the end lost the space after it, which makes it a chip
+    const text = /(?<!\S)\/\S+$/.test(content) ? `${content} ` : content;
+    if (text) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the messages come back from the server, outside the composer
+      setInput((typed) => (typed.trim() ? `${text}\n\n${typed}` : text));
+      setCursor(null);
+    }
     const files = returned.items.flatMap((item) => item.files);
     if (files.length) {
       setFiles([
@@ -371,9 +355,8 @@ export default function Composer({
 
   /** The message goes with the files that are stored; one that failed its check stays behind. */
   function sendNow() {
-    // As they are now: after a check, `input` is a render behind
-    const ta = textAreaRef.current;
-    const text = ta ? `${ta.dataset.command ?? ""}${ta.value}`.trim() : "";
+    // As it is now: after a check, `input` is a render behind
+    const text = plainText(textAreaRef.current?.value ?? "").trim();
     const files = filesRef.current;
     const sent: SentFile[] = files.flatMap((a) => (a.status === "ready" && a.id ? [{ id: a.id, file: a.file }] : []));
     if (!text && !sent.length) return;
@@ -398,17 +381,17 @@ export default function Composer({
   function submit() {
     const files = filesRef.current;
     if (waiting) return;
-    // A command, not a message: files that are attached stay for the next message
-    const command = COMPACT.exec(input.trim());
-    if (command) {
+    // A command of the chat itself, not a message: files that are attached stay for the next message
+    const sentCommands = findCommands(input, known).map((c) => c.command);
+    if (sentCommands.includes("compact")) {
       setInput("");
       textAreaRef.current?.blur();
-      onCompact((command[1] ?? "").trim());
+      onCompact(withoutCommand(input, "compact"));
       return;
     }
-    if (CLEAR.test(input.trim())) {
+    if (sentCommands.includes("clear")) {
       setInput("");
-      onClear();
+      onClear(withoutCommand(input, "clear"));
       return;
     }
     if (!input.trim() && !files.some((a) => a.status === "ready" || a.status === "checking")) return;
@@ -422,26 +405,28 @@ export default function Composer({
 
   const sendable = !!input.trim() || attached.some((a) => a.status === "ready" || a.status === "checking");
 
-  /** Puts the command in place of the word typed for it, with a space after it, which makes it a chip. */
-  function completeCommand(command: SlashCommand) {
-    setInput(`/${command.command} `);
+  /** Changes the text, with the cursor at `at` in it. */
+  function changeText(text: string, at: number) {
+    setInput(text);
+    setCursor(at);
     setPicked(0);
+    const next = showCommands(text, known);
+    // Where the textarea already has it, such as while typing, the cursor is there too
+    if (next.text !== textAreaRef.current?.value) moveTo.current = toShown(next.chips, at);
+  }
+
+  /** Puts the command in place of what was typed for it, which makes it a chip. */
+  function pick(command: SlashCommand) {
+    if (!typing) return;
+    const done = completeCommand(input, typing, command.command);
+    changeText(done.text, done.cursor);
     textAreaRef.current?.focus();
   }
 
-  function removeChip() {
-    setInput(shown);
+  function removeChip(chip: Chip) {
+    changeText(cutOut(input, chip.start, chip.end), chip.start);
     // Not on mobile, where focus opens the keyboard
     if (!isNarrowViewport()) textAreaRef.current?.focus();
-  }
-
-  /** What the textarea holds changed: with the chip before it, that is the text, which can make a chip or end one. */
-  function onType(ta: HTMLTextAreaElement) {
-    const text = chipText + ta.value;
-    const { rest } = splitCommand(text, commands);
-    if (rest !== ta.value) caret.current = Math.max(0, chipText.length + ta.selectionStart - (text.length - rest.length));
-    setInput(text);
-    setPicked(0);
   }
 
   /** The bubble's keys: arrows pick a command, Tab (and Enter, for a word that is not a command yet) puts it in, Escape closes it. */
@@ -455,9 +440,9 @@ export default function Composer({
       setPicked((active + (e.key === "ArrowDown" ? 1 : bubble.length - 1)) % bubble.length);
       return true;
     }
-    const whole = bubble.some((c) => c.command === typedCommand.word);
+    const whole = bubble.some((c) => c.command === typing?.word);
     if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !whole && !e.nativeEvent.isComposing)) {
-      completeCommand(bubble[active]);
+      pick(bubble[active]);
       return true;
     }
     return false;
@@ -476,7 +461,7 @@ export default function Composer({
               className={`${styles.commandOption} ${i === active && bubble.length > 1 ? styles.commandOptionActive : ""}`}
               // Keeps the focus in the textarea
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => completeCommand(c)}
+              onClick={() => pick(c)}
             >
               <span className={styles.commandName}>/{c.command}</span>
               <span className={styles.commandHelp}>{c.description}</span>
@@ -544,39 +529,26 @@ export default function Composer({
           </div>
         )}
         <div ref={inputRef} className={styles.composerInput}>
-          {chip && (
-            // Over the start of the first line, which makes room for it (see fit)
-            <div className={styles.commandChipLayer}>
-              <span ref={chipRef} className={styles.commandChip}>
-                <span className={styles.commandChipName}>/{chip.command}</span>
-                <button
-                  type="button"
-                  className={styles.commandChipRemove}
-                  aria-label={`Remove /${chip.command}`}
-                  // Keeps the focus in the textarea
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={removeChip}
-                >
-                  <XIcon size={13} />
-                </button>
-              </span>
-            </div>
-          )}
           <textarea
             ref={textAreaRef}
-            value={shown}
-            data-command={chipText || undefined}
-            onChange={(e) => onType(e.target)}
-            onScroll={placeChip}
+            value={shown.text}
+            onChange={(e) => {
+              const edited = editText(input, shown, e.target.value, e.target.selectionStart);
+              changeText(edited.text, edited.cursor);
+            }}
+            onSelect={(e) => {
+              const { selectionStart: at, selectionEnd } = e.currentTarget;
+              if (at !== selectionEnd) return setCursor(null);
+              // The cursor does not stop in a chip: it goes on to the side it did not come from
+              const inside = shown.chips.find((c) => c.shownStart < at && at < c.shownEnd);
+              const to = !inside ? at : cursor !== null && cursor >= inside.end ? inside.shownStart : inside.shownEnd;
+              if (inside) e.currentTarget.setSelectionRange(to, to);
+              setCursor(toPlain(shown.chips, to));
+            }}
+            onScroll={placeChips}
             onKeyDown={(e) => {
               if (onCommandKey(e)) {
                 e.preventDefault();
-                return;
-              }
-              // Backspace at the start of the text takes the chip away
-              if (chip && e.key === "Backspace" && e.currentTarget.selectionEnd === 0) {
-                e.preventDefault();
-                removeChip();
                 return;
               }
               // Enter sends, Shift+Enter adds a newline. Ignore Enter while an IME is composing.
@@ -591,11 +563,39 @@ export default function Composer({
               e.preventDefault();
               addFiles([...e.clipboardData.files]);
             }}
-            placeholder={chip ? "" : isStreaming ? "Answering..." : "Ask the llynx..."}
+            placeholder={isStreaming ? "Answering..." : "Ask the llynx..."}
             aria-label="Message"
             rows={1}
           />
-          <div ref={mirrorRef} className={styles.composerMirror} aria-hidden="true" />
+          <div className={styles.commandChipLayer} aria-hidden="true">
+            <div ref={mirrorRef} className={styles.composerMirror}>
+              {shown.chips.map((chip, i) => (
+                <Fragment key={i}>
+                  {shown.text.slice(shown.chips[i - 1]?.shownEnd ?? 0, chip.shownStart)}
+                  <span className={styles.commandChip}>
+                    {shown.text.slice(chip.shownStart, chip.shownEnd - AFTER.length)}
+                    <span className={styles.commandChipEnd}>
+                      {AFTER}
+                      <button
+                        type="button"
+                        className={styles.commandChipRemove}
+                        aria-label={`Remove /${chip.command}`}
+                        // With the keyboard, Backspace removes it
+                        tabIndex={-1}
+                        // Keeps the focus in the textarea
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => removeChip(chip)}
+                      >
+                        <XIcon size={13} />
+                      </button>
+                    </span>
+                  </span>
+                </Fragment>
+              ))}
+              {shown.text.slice(shown.chips.at(-1)?.shownEnd ?? 0)}
+              <span ref={endRef}>{"\u200b"}</span>
+            </div>
+          </div>
           <div ref={actionsRef} className={styles.composerActions}>
             {/* To the left of the attach button, or in its place when the chat takes no files */}
             {context && <ContextIndicator used={context.used} full={context.full} />}

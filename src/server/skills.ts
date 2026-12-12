@@ -1,10 +1,10 @@
 // The user's skills (see the Skill model): instructions for a kind of task.
 // An agent a skill is chosen for is told its name and description, and reads
-// its text with load_skill when a task calls for it. A message that starts
-// with a skill's slash command gets the text for the model, in any chat.
+// its text with load_skill when a task calls for it. A message with a
+// skill's slash command in it gets the text for the model, in any chat.
 
 import { prisma } from "@/server/db/prisma";
-import { leadingCommand, MAX_SKILL_BODY, MAX_SKILL_DESCRIPTION, MAX_SKILL_NAME } from "@/lib/skills";
+import { findCommands, MAX_SKILL_BODY, MAX_SKILL_DESCRIPTION, MAX_SKILL_NAME } from "@/lib/skills";
 import type { SkillDetail, SkillSummary } from "@/lib/types";
 
 // Most skills per user
@@ -110,12 +110,25 @@ export async function agentSkills(userId: string, agentSkills: unknown): Promise
   });
 }
 
-/** The skill whose slash command `message` starts with; null when it starts with none of the user's. */
-export async function commandSkill(userId: string, message: string): Promise<{ name: string; command: string; body: string } | null> {
-  const command = leadingCommand(message);
-  if (!command) return null;
-  const row = await prisma.skill.findFirst({ where: { userId, command }, select: { name: true, command: true, body: true } });
-  return row ? { name: row.name, command, body: row.body } : null;
+/** A skill the user gave with its slash command, as it was then. */
+export type GivenSkill = { name: string; command: string; body: string };
+
+/** The user's skills whose slash commands are in `message`, in that order. */
+export async function commandSkills(userId: string, message: string): Promise<GivenSkill[]> {
+  if (!message.includes("/")) return [];
+  const rows = await prisma.skill.findMany({ where: { userId, command: { not: null } }, select: { command: true } });
+  const found = findCommands(message, rows.map((r) => r.command!));
+  const commands = [...new Set(found.map((f) => f.command))];
+  if (!commands.length) return [];
+  const skills = await prisma.skill.findMany({ where: { userId, command: { in: commands } }, select: { name: true, command: true, body: true } });
+  return commands.flatMap((command) => skills.filter((s) => s.command === command).map((s) => ({ ...s, command })));
+}
+
+/** The skills stored with a user message (see saveCommandSkills), from its metadata. `skill` held the one there could be at first. */
+export function givenSkills(metadata: unknown): GivenSkill[] {
+  const { skills, skill } = (metadata ?? {}) as { skills?: unknown; skill?: unknown };
+  const stored = (Array.isArray(skills) ? skills : [skill]) as (Partial<GivenSkill> | null | undefined)[];
+  return stored.filter((s): s is GivenSkill => [s?.name, s?.command, s?.body].every((part) => typeof part === "string" && part));
 }
 
 /** A skill's text as the model gets it: from load_skill, or with the message that gave its `command`. */

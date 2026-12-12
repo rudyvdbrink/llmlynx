@@ -34,6 +34,14 @@ function redacted(result: ToolResult, ctx: ToolCallContext): ToolResult {
   };
 }
 
+/** What a tool that ran itself returned, as the model may get it: without the user's secrets, and cut to size. */
+function fitted(result: ToolResult, ctx: ToolCallContext): ToolResult {
+  // Secrets go first, so that cutting the text short cannot leave part of one
+  const clean = redacted(result, ctx);
+  // Room for the notes such a tool adds to a part of its text budget
+  return { ...clean, text: clip(clean.text, ctx.textBudget + 2_000) };
+}
+
 /**
  * Calls the MCP tool behind `def`, or lets a tool that does more run itself.
  * `answered` is false when the call was not made or the tool did not answer:
@@ -48,10 +56,7 @@ async function callTool(
   if (def.run) {
     if (!checkRateLimit("tools", ctx.userId).allowed) return unanswered(LIMITED);
     try {
-      // Secrets go first, so that cutting the text short cannot leave part of one
-      const result = redacted(await def.run(args, ctx), ctx);
-      // Room for the notes such a tool adds to a part of its text budget
-      return { result: { ...result, text: clip(result.text, ctx.textBudget + 2_000) }, answered: true };
+      return { result: fitted(await def.run(args, ctx), ctx), answered: true };
     } catch (err) {
       if (ctx.signal.aborted) throw err;
       console.error(`Tool ${def.name} failed: ${(err as Error)?.message || err}`);
@@ -92,7 +97,27 @@ export async function runTool(def: ToolDefinition, args: Args, ctx: ToolCallCont
   const security = ctx.security;
   if (!security) return (await callTool(def, args, ctx)).result;
 
+  /**
+   * The checks after the call. A result the tool withheld itself, such as a
+   * flagged download, is treated as any other once the user marks it fine.
+   */
+  const checked = (result: ToolResult): Promise<ToolResult> => {
+    const { pause } = result;
+    const allow = async () => {
+      let allowed: ToolResult;
+      try {
+        allowed = fitted(await pause!.allow(), ctx);
+      } catch (err) {
+        if (ctx.signal.aborted) throw err;
+        console.error(`Tool ${def.name} failed: ${(err as Error)?.message || err}`);
+        return failure(`the ${def.name} tool failed. Try again, or answer without it.`);
+      }
+      return checked(allowed);
+    };
+    return checkAfterCall(def, args, pause ? { ...result, pause: { ...pause, allow } } : result, security, ctx.signal);
+  };
+
   const { result, answered } = await callTool(def, args, ctx);
   // An error llmlynx wrote itself holds nothing from the tool to check
-  return answered ? checkAfterCall(def, args, result, security, ctx.signal) : result;
+  return answered ? checked(result) : result;
 }

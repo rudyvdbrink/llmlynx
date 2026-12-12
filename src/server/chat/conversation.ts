@@ -5,9 +5,10 @@ import type { ToolFile, ToolImage } from "@/server/tools/mcp";
 import { uniqueName, type FileCard } from "@/lib/files";
 import { imageRefs, resolveImage } from "@/lib/inlineImages";
 import { parseSelection, toSelection } from "@/lib/selection";
-import type { ApprovalDecision, PauseDecision, StepSecurity } from "@/lib/types";
+import type { ApprovalDecision, PauseOutcome, StepSecurity } from "@/lib/types";
 import type { ReadFact, RunRecord } from "@/server/tools/definitions";
 import { conversationFiles, staleText, staleVersions, type ExpectedVersion, type StaleVersion } from "@/server/files/store";
+import type { GivenSkill } from "@/server/skills";
 import { NO_REDACTION, type Redactor } from "@/server/redact";
 import { addConversationCost, conversationCost } from "./cost";
 import { saveRequestSetup, type RequestSetupInput } from "./setup";
@@ -189,16 +190,16 @@ export async function saveMemory(messageId: string, memory: string | null): Prom
 }
 
 /**
- * Stores the skill the user message `messageId` gave with its slash command,
- * as it is now, or with null that it gave none. The model gets its text with
- * the message (see view.ts), also when the skill changes later.
+ * Stores the skills the user message `messageId` gave with their slash
+ * commands, as they are now. The model gets their text with the message (see
+ * view.ts), also when a skill changes later.
  */
-export async function saveCommandSkill(messageId: string, skill: { name: string; command: string; body: string } | null): Promise<void> {
+export async function saveCommandSkills(messageId: string, skills: GivenSkill[]): Promise<void> {
   const row = await prisma.message.findUnique({ where: { id: messageId }, select: { metadata: true } });
   if (!row) return;
-  const { skill: _skill, ...rest } = (row.metadata as Record<string, unknown> | null) ?? {};
-  if (!skill && _skill === undefined) return;
-  const metadata = { ...rest, ...(skill ? { skill } : {}) };
+  const { skill: _skill, skills: _skills, ...rest } = (row.metadata as Record<string, unknown> | null) ?? {};
+  if (!skills.length && _skill === undefined && _skills === undefined) return;
+  const metadata = { ...rest, ...(skills.length ? { skills } : {}) };
   await prisma.message.update({
     where: { id: messageId },
     data: { metadata: Object.keys(metadata).length ? (metadata as Prisma.InputJsonObject) : Prisma.DbNull },
@@ -259,7 +260,7 @@ export type ToolResultStep = {
   repository?: { path: string; git: string }; // a git repository's new .git folder (a gzipped tar, base64)
   shared?: FileCard[]; // files of the sandbox the tool gives the user (share_file)
   approval?: { decision: ApprovalDecision }; // what the user chose before code ran in a tainted chat
-  security?: StepSecurity; // what the security checks found in the result, which the model then did not get
+  security?: StepSecurity; // what the security checks found in the result, which the model then did not get, unless the user marked it fine
   expect?: ExpectedVersion[]; // the versions its files must still have: else the step is stored as an error, without them
   changeset?: string; // the id of the files an edit_files call changed together
   failedLabel?: (note: string) => string; // the label of the step when its changes could not be stored
@@ -270,6 +271,7 @@ export type ToolResultStep = {
   sameAs?: string; // the step whose identical result this one refers to
   read?: ReadFact; // read_file: what it showed of which file
   run?: RunRecord; // the run of code or the install behind it: the step keeps its id and how it ended
+  replaces?: boolean; // it takes the place of the call's stored result, which was withheld until the user marked it fine
 };
 
 /**
@@ -302,9 +304,13 @@ export type AssistantReply = {
   /** Stores a tool's result as a tool step, with its images and files. */
   saveToolResult(step: ToolResultStep): Promise<SavedToolResult>;
   /** Adds what the user chose about a flagged result to the stored step of the call `callId`. */
-  saveToolDecision(callId: string, decision: PauseDecision): Promise<void>;
-  /** Stores a run of code or an install of packages of the call `callId`, for the sandbox panel. */
-  saveSandboxRun(callId: string, run: RunRecord): Promise<void>;
+  saveToolDecision(callId: string, decision: PauseOutcome): Promise<void>;
+  /**
+   * Stores a run of code or an install of packages of the call `callId`, for the
+   * sandbox panel. With `replaces`, the run is stored already, as withheld: only
+   * how it ended changes.
+   */
+  saveSandboxRun(callId: string, run: RunRecord, replaces?: boolean): Promise<void>;
   /** What the conversation cost so far, in US dollars; null when nothing it asked for cost anything. */
   readCost(): Promise<number | null>;
   /** Adds what a request of the reply cost, in US dollars, to what the conversation cost. */
@@ -365,8 +371,9 @@ export function createAssistantReply({
   // What the request took that gave the step being collected
   let usage: StepUsage | null = null;
 
-  // The stored tool steps of this reply by their call's id, with what they keep for the chat view
-  const toolSteps = new Map<string, { id: string; metadata: Prisma.InputJsonObject }>();
+  // The stored tool steps of this reply by their call's id, with what they keep for the chat view and
+  // the paths of the files stored with them, deleted ones included
+  const toolSteps = new Map<string, { id: string; metadata: Prisma.InputJsonObject; paths: Set<string> }>();
 
   // The steps being stored: persist() waits for them, so nothing of the reply is stored after it, as
   // a reply that is stopped must be stored whole before the conversation's next message gets its place
@@ -378,30 +385,31 @@ export function createAssistantReply({
   }
 
   /**
-   * Stores one step of the reply as the conversation's next message, and does
+   * Stores one step of the reply as the conversation's next message, or in
+   * place of the stored step `replaces`, whose attachments it keeps. Does
    * `also` in the same transaction. Returns its id and its attachments, in order.
    */
   async function saveStep(
-    data: Omit<Prisma.MessageUncheckedCreateInput, "conversationId" | "position">,
+    data: Omit<Prisma.MessageUncheckedCreateInput, "id" | "conversationId" | "position">,
     also?: (tx: Prisma.TransactionClient) => Promise<unknown>,
-    before?: (tx: Prisma.TransactionClient) => Promise<void>
+    before?: (tx: Prisma.TransactionClient) => Promise<void>,
+    replaces?: string
   ) {
     // A clone can store thousands of files at once
     return whileStoring(prisma.$transaction(async (tx) => {
       // A check that throws stores nothing
       await before?.(tx);
-      const position = await nextPosition(tx, conversationId);
-      const message = await tx.message.create({
-        data: { ...data, conversationId, position },
-        select: {
-          id: true,
-          position: true,
-          attachments: {
-            select: { id: true, name: true, mimeType: true, size: true, deleted: true },
-            orderBy: { createdAt: "asc" },
-          },
+      const select = {
+        id: true,
+        position: true,
+        attachments: {
+          select: { id: true, name: true, mimeType: true, size: true, deleted: true },
+          orderBy: { createdAt: "asc" },
         },
-      });
+      } satisfies Prisma.MessageSelect;
+      const message = replaces
+        ? await tx.message.update({ where: { id: replaces }, data, select })
+        : await tx.message.create({ data: { ...data, conversationId, position: await nextPosition(tx, conversationId) }, select });
       await tx.conversation.update({
         where: { id: conversationId },
         data: { updatedAt: new Date(), model: modelKey },
@@ -534,7 +542,15 @@ export function createAssistantReply({
       sameAs,
       read,
       run,
+      replaces,
     }) {
+      const earlier = replaces ? toolSteps.get(call.id) : undefined;
+      // What the call did to the sandbox was stored with the result that was withheld
+      if (earlier?.paths.size) {
+        files = files.filter((f) => !earlier.paths.has(f.name));
+        deletions = deletions?.filter((name) => !earlier.paths.has(name));
+        expect = undefined;
+      }
       // What the model gets is what is stored
       const text = clean(sent ? sent(content, error) : content);
       label = clean(label);
@@ -551,6 +567,7 @@ export function createAssistantReply({
           ...(f.text !== undefined ? { text: f.text } : {}),
           ...(f.info ? { info: f.info as Prisma.InputJsonObject } : {}),
           ...(f.restoredFrom ? { restoredFrom: f.restoredFrom } : {}),
+          ...(f.scans ? { scans: f.scans } : {}),
         })),
         // A deletion holds no data: it marks where the file's history ends
         ...(deletions ?? []).map((name) => ({
@@ -602,9 +619,10 @@ export function createAssistantReply({
             attachments: attachments.length ? { create: attachments } : undefined,
           },
           saveRepository,
-          checkVersions
+          checkVersions,
+          earlier?.id
         );
-        toolSteps.set(call.id, { id, metadata });
+        toolSteps.set(call.id, { id, metadata, paths: new Set(stored.flatMap((a) => a.name ?? [])) });
         return {
           id,
           position,
@@ -629,8 +647,13 @@ export function createAssistantReply({
         try {
           const { hash: _hash, sameAs: _sameAs, read: _read, ...kept } = metadata;
           const errorMeta: Prisma.InputJsonObject = { ...kept, label: clean(failedLabel?.(failure.note) ?? label), error: true };
-          const { id, position } = await saveStep({ role: "tool", content: failure.text, toolCallId: call.id, toolName: call.name, metadata: errorMeta });
-          toolSteps.set(call.id, { id, metadata: errorMeta });
+          const { id, position, attachments: files } = await saveStep(
+            { role: "tool", content: failure.text, toolCallId: call.id, toolName: call.name, metadata: errorMeta },
+            undefined,
+            undefined,
+            earlier?.id
+          );
+          toolSteps.set(call.id, { id, metadata: errorMeta, paths: new Set(files.flatMap((a) => a.name ?? [])) });
           stored = { id, position };
         } catch {
           // As with persist(): the reply goes on even if a step cannot be stored.
@@ -638,8 +661,19 @@ export function createAssistantReply({
         return { ...none, ...stored, content: failure.text, failure };
       }
     },
-    async saveSandboxRun(callId, run) {
+    async saveSandboxRun(callId, run, replaces = false) {
       try {
+        const stored = replaces
+          ? await prisma.sandboxRun.findFirst({
+              where: { conversationId, toolCallId: callId, status: "withheld" },
+              orderBy: { createdAt: "desc" },
+              select: { id: true },
+            })
+          : null;
+        if (stored) {
+          await prisma.sandboxRun.update({ where: { id: stored.id }, data: { status: run.status } });
+          return;
+        }
         await prisma.sandboxRun.create({
           data: {
             conversationId,

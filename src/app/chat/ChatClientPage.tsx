@@ -54,8 +54,9 @@ export default function ChatClientPage({
     ],
     [skills]
   );
-  // Bumped to remount the composer, which clears its draft.
-  const [composerKey, setComposerKey] = useState(0);
+  const skillCommands = useMemo(() => (skills ?? []).flatMap((s) => s.command ?? []), [skills]);
+  // The key is bumped to remount the composer, which starts it anew, with the draft.
+  const [composer, setComposer] = useState({ key: 0, draft: "" });
 
   // Conversations (list + active + CRUD)
   const {
@@ -171,9 +172,9 @@ export default function ChatClientPage({
   const dockRef = useRef<HTMLDivElement | null>(null);
   useComposerGlide(dockRef);
 
-  function clearChat() {
+  function clearChat(draft = "") {
     reset();
-    setComposerKey((k) => k + 1);
+    setComposer(({ key }) => ({ key: key + 1, draft }));
   }
 
   // Handlers bridging conversations <> chat. A reply that runs goes on on the server meanwhile
@@ -187,9 +188,10 @@ export default function ChatClientPage({
     if (await undoCompact(activeConversationId)) await open(activeConversationId);
   }
 
-  function handleNewConversation() {
+  /** Starts a new chat, with `draft` in the composer. */
+  function startNew(draft = "") {
     newConversation();
-    clearChat();
+    clearChat(draft);
   }
 
   async function handleDeleteConversation(id: string) {
@@ -206,7 +208,7 @@ export default function ChatClientPage({
         modelDisabled: isStreaming,
         conversationList,
         activeConversationId,
-        onNewConversation: handleNewConversation,
+        onNewConversation: () => startNew(),
         onOpenConversation: handleOpenConversation,
         onRenameConversation: renameConversation,
         onDeleteConversation: handleDeleteConversation,
@@ -228,6 +230,7 @@ export default function ChatClientPage({
         <MessageList
           messages={messages}
           queue={queue}
+          skillCommands={skillCommands}
           onCancelQueued={cancelQueued}
           isStreaming={isStreaming}
           replyStatus={replyStatus}
@@ -236,7 +239,8 @@ export default function ChatClientPage({
         />
         <div ref={dockRef} className={styles.composerDock}>
           <Composer
-            key={composerKey}
+            key={composer.key}
+            draft={composer.draft}
             isStreaming={isStreaming}
             agentId={chosen.kind === "agent" ? chosen.value : null}
             accept={accept}
@@ -245,7 +249,7 @@ export default function ChatClientPage({
             onSend={send}
             commands={commands}
             onCompact={compact}
-            onClear={handleNewConversation}
+            onClear={startNew}
             onCancel={cancel}
           />
         </div>

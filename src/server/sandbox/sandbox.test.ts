@@ -188,7 +188,7 @@ describe("run_code", () => {
     fakes.run = { output: `report: ${INJECTION}`, changed: { "made.txt": "x" } };
     const result = await chat.call("run_code", { language: "python", code: "..." });
     expect(result.text).toBe(WITHHELD_NOTICE);
-    expect(result.pause).toEqual({ source: "the code's output" });
+    expect(result.pause?.source).toBe("the code's output");
     expect(result.security?.chunk).toContain(INJECTION);
     expect(chat.security.context.tainted).toBe(true);
     expect(await names(chat)).toEqual(["made.txt"]);
@@ -234,8 +234,14 @@ describe("reading a file that code made or a download fetched", () => {
 
     const bad = await chat.call("read_file", { file: "bad.txt" });
     expect(bad.text).toBe(WITHHELD_NOTICE);
-    expect(bad.pause).toEqual({ source: "bad.txt" });
+    expect(bad.pause?.source).toBe("bad.txt");
     expect(chat.security.context.tainted).toBe(true);
+
+    // Marked fine, the model gets the part, and is not asked about it again
+    const allowed = await bad.pause!.allow();
+    expect(allowed).toMatchObject({ error: false, read: { name: "bad.txt", from: 0 } });
+    expect(allowed.text).toContain(`note: ${INJECTION}`);
+    expect((await chat.call("read_file", { file: "bad.txt" })).text).toContain(`note: ${INJECTION}`);
   });
 
   it("does not scan the files the user attached", async () => {
@@ -301,6 +307,11 @@ describe("web_fetch", () => {
     expect(injected.pause).toBeDefined();
     expect(chat.security.context.tainted).toBe(true);
     expect(await names(chat)).toEqual([]);
+
+    // Marked fine, it is the download it would have been
+    const allowed = await injected.pause!.allow();
+    expect(allowed).toMatchObject({ error: false, files: [{ name: "b.txt", origin: "internet" }] });
+    expect(allowed.text).toContain(`Its text:\nHello. ${INJECTION}`);
   });
 });
 

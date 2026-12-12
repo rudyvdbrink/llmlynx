@@ -208,7 +208,33 @@ describe("a file a click downloads", () => {
     const result = await chat.call("browser_click", { ref: "e1", element: "Export" });
     expect(result.text).toBe(WITHHELD_NOTICE);
     expect(result.security?.flag).toBe("injection");
-    expect(result.pause).toBeDefined();
+
+    // Marked fine, the file is kept and the model gets the page with it, without being asked again
+    const allowed = await result.pause!.allow();
+    expect(allowed).toMatchObject({ error: false, files: [{ name: "notes.txt" }] });
+    expect(allowed.text).toContain("URL: https://data.example/");
+    expect(allowed.text).toContain(`Hello. ${INJECTION}`);
+  });
+
+  it("still withholds the page around a file the user marked fine", async () => {
+    const chat = await newChat();
+    fakes.pages.set("https://data.example/", "nothing here");
+    await chat.call("browser_open", { url: "https://data.example/" });
+    fakes.pages.set("https://data.example/", `Now ${INJECTION}!`);
+    fakes.clickDownload = { name: "notes.txt", type: "text/plain", data: `Hello. ${INJECTION}` };
+    const result = await chat.call("browser_click", { ref: "e1", element: "Export" });
+    const allowed = await result.pause!.allow();
+    expect(allowed.text).toBe(WITHHELD_NOTICE);
+    expect((await allowed.pause!.allow()).text).toContain(`Now ${INJECTION}!`);
+  });
+
+  it("takes the user's secrets out of a download marked fine", async () => {
+    const secrets = { redactor: createRedactor([{ handle: "PIN", value: "lynx-4711" }]), all: [], allowed: [] };
+    const chat = await newChat(secrets);
+    fakes.downloads.set("https://data.example/b.txt", { type: "text/plain", data: `${INJECTION}, with lynx-4711` });
+    const result = await chat.call("web_fetch", { url: "https://data.example/b.txt" });
+    const allowed = await result.pause!.allow();
+    expect(allowed.text).toContain(`${INJECTION}, with [secret:PIN]`);
   });
 
   it("refuses a web page in place of a file", async () => {

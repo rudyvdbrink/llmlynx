@@ -23,6 +23,7 @@ export async function readConversation(id: string): Promise<OpenedConversation> 
     messages: conversation.messages.map((m) => ({
       role: m.role,
       content: m.content,
+      ...(m.commands ? { commands: m.commands } : {}),
       trace: m.trace,
       files: m.files,
       ...(m.imageFiles ? { imageFiles: m.imageFiles } : {}),

@@ -7,13 +7,13 @@ export const MAX_SKILL_DESCRIPTION = 500;
 export const MAX_SKILL_BODY = 20_000;
 export const MAX_SKILL_COMMAND = 32;
 
-/** A slash command as the composer offers it: without its slash, and what it does. `alone`: it takes nothing after it. */
-export type SlashCommand = { command: string; description: string; alone?: boolean };
+/** A slash command as the composer offers it: without its slash, and what it does. */
+export type SlashCommand = { command: string; description: string };
 
 // The commands the chat has itself: a skill cannot take their names
 export const BUILTIN_COMMANDS: readonly SlashCommand[] = [
   { command: "compact", description: "Summarises the conversation so far, so that the model has room to go on." },
-  { command: "clear", description: "Starts a new chat.", alone: true },
+  { command: "clear", description: "Starts a new chat." },
 ];
 
 // A command as typed after the slash: lowercase letters, digits, - and _, starting with a letter or digit
@@ -31,23 +31,33 @@ export function commandError(command: string): string | null {
   return null;
 }
 
-/** The command a message starts with, without its slash, such as "review" for "/review this code"; null when none. */
-export function leadingCommand(message: string): string | null {
-  const match = /^\/([^\s/]+)(?:\s|$)/.exec(message.trimStart());
-  return match ? match[1].toLowerCase() : null;
+// A command in a text: a word of its own after a slash, also with punctuation after it. Not /etc/hosts, and/or, or a URL.
+const COMMAND_WORD = /(?<!\S)\/([a-z0-9][a-z0-9_-]*)(?=[.,;:!?)]*(?:\s|$))/gi;
+
+/** A command in a text: without its slash, and where it is, with its slash. */
+export type FoundCommand = { command: string; start: number; end: number };
+
+/** Those of the commands `known` that are in `text`, anywhere, in order. */
+export function findCommands(text: string, known: readonly string[]): FoundCommand[] {
+  if (!known.length) return [];
+  return [...text.matchAll(COMMAND_WORD)].flatMap((match) => {
+    const command = match[1].toLowerCase();
+    return known.includes(command) ? [{ command, start: match.index, end: match.index + match[0].length }] : [];
+  });
 }
 
-/**
- * Splits the composer's text into the one of `commands` that will be applied,
- * once a space follows it, and the text after that space. Without one, all of
- * it is text: also after a command that takes none, which then is not applied.
- */
-export function splitCommand(text: string, commands: readonly SlashCommand[]): { command: SlashCommand | null; rest: string } {
-  const word = /^\/(\S+)\s/.exec(text);
-  const command = word && commands.find((c) => c.command === word[1].toLowerCase());
-  if (!command) return { command: null, rest: text };
-  const rest = text.slice(word[0].length);
-  return command.alone && rest.trim() ? { command: null, rest: text } : { command, rest };
+/** `text` without the part from `start` to `end`, and without the space that would be left double, or at the start. */
+export function cutOut(text: string, start: number, end: number): string {
+  const spaced = start === 0 || /\s/.test(text[start - 1]);
+  return text.slice(0, start) + text.slice(spaced && text[end] === " " ? end + 1 : end);
+}
+
+/** `text` without the command `command`. */
+export function withoutCommand(text: string, command: string): string {
+  return findCommands(text, [command])
+    .reverse()
+    .reduce((rest, found) => cutOut(rest, found.start, found.end), text)
+    .trim();
 }
 
 /**

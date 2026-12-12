@@ -8,17 +8,17 @@ const never = () => new AbortController().signal;
 describe("a pause", () => {
   it("resolves with the user's choice", async () => {
     const remove = openPause("user-1", never());
-    const stop = openPause("user-1", never());
+    const fine = openPause("user-1", never());
     expect(answerPause(remove.id, "user-1", "remove")).toBe(true);
-    expect(answerPause(stop.id, "user-1", "stop")).toBe(true);
+    expect(answerPause(fine.id, "user-1", "fine")).toBe(true);
     expect(await remove.decision).toBe("remove");
-    expect(await stop.decision).toBe("stop");
+    expect(await fine.decision).toBe("fine");
   });
 
   it("works once", async () => {
     const pause = openPause("user-1", never());
     expect(answerPause(pause.id, "user-1", "remove")).toBe(true);
-    expect(answerPause(pause.id, "user-1", "stop")).toBe(false);
+    expect(answerPause(pause.id, "user-1", "fine")).toBe(false);
     expect(await pause.decision).toBe("remove");
   });
 
@@ -35,14 +35,15 @@ describe("a pause", () => {
     expect(first.id).not.toBe(second.id);
     expect(first.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(answerPause("no-such-pause", "user-1", "remove")).toBe(false);
-    answerPause(first.id, "user-1", "stop");
-    answerPause(second.id, "user-1", "stop");
+    answerPause(first.id, "user-1", "remove");
+    answerPause(second.id, "user-1", "remove");
   });
 
-  it("ends as stop when nobody answers in time", async () => {
+  it("ends as timeout when nobody answers in time, and as stop when it asks to run code", async () => {
     const pause = openPause("user-1", never(), 20);
-    expect(await pause.decision).toBe("stop");
-    expect(answerPause(pause.id, "user-1", "remove")).toBe(false);
+    expect(await pause.decision).toBe("timeout");
+    expect(answerPause(pause.id, "user-1", "fine")).toBe(false);
+    expect(await openPause("user-1", never(), 20, "approval").decision).toBe("stop");
   });
 
   it("ends as stop when the chat is stopped or the client is gone", async () => {

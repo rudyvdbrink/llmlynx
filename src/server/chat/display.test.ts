@@ -66,5 +66,10 @@ describe("a reopened conversation", () => {
     expect((await step()).security?.falsePositive).toBeUndefined();
     await markFalsePositive(userId, flagId);
     expect((await step()).security).toEqual({ flag: "injection", chunk: "Hello", decision: "remove", falsePositive: true });
+
+    // One the user marked fine while the reply waited
+    const security = { flag: "injection", chunk: "Hello", decision: "fine", falsePositive: true };
+    await prisma.message.update({ where: { id: flagId }, data: { metadata: { label: "Read a.example", error: false, security } } });
+    expect(await step()).toMatchObject({ state: "done", label: "Read a.example", security });
   });
 });

@@ -31,8 +31,10 @@ const RUN_CODE = { question: "Run this code?", detail: "Code", yes: "Run", no: "
 function securityNote({ flag, source = "this source", decision }: StepSecurity): string {
   if (flag === "virus") return `Content from ${source} was flagged as malware and discarded.`;
   if (flag === "unchecked") return `Content from ${source} could not be checked, so the model did not get it.`;
+  if (decision === "fine") return `Text from ${source} looked like instructions aimed at the model. You marked it fine, so the model got it.`;
   const what = `Text from ${source} looks like instructions aimed at the model. The model did not get it.`;
   if (decision === "remove") return `${what} You chose to go on without it.`;
+  if (decision === "timeout") return `${what} You did not choose in time, so the reply went on without it.`;
   return decision === "stop" ? `${what} The reply was stopped.` : what;
 }
 
@@ -107,26 +109,27 @@ function FalsePositive({ rowId, marked }: { rowId: string; marked: boolean }) {
  * When the security checks withheld its result, it says why, and the text they
  * flagged opens below a chevron. While the reply is paused over it
  * (`pauseId`), it is a dialog, and the choice goes to the server, which goes
- * on with the reply or ends it: about flagged content, "Remove and continue"
- * or "Stop"; about running code or sending files to a website in a chat with
- * such content, do it or not.
+ * on with the reply: about flagged content, "Remove and continue" or "Mark
+ * fine", which gives the model the content after all; about running code or
+ * sending files to a website in a chat with such content, do it or not.
  */
 export default function ToolLine({ step }: { step: ToolStep }) {
   const { security, approval } = step;
   const asking = !!step.pauseId && !!security && !security.decision;
   const approving = !!step.pauseId && !!approval && !approval.decision;
-  // The choice that is on its way to the server
-  const [chosen, setChosen] = useState<PauseDecision | ApprovalDecision | null>(null);
+  // The pause whose choice is on its way to the server: a call can pause more than once
+  const [answered, setAnswered] = useState<string | null>(null);
+  const sending = !!step.pauseId && answered === step.pauseId;
 
   async function choose(decision: PauseDecision | ApprovalDecision) {
-    setChosen(decision);
+    setAnswered(step.pauseId ?? null);
     const res = await fetch(`/api/chat/pauses/${encodeURIComponent(step.pauseId ?? "")}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ decision }),
     }).catch(() => null);
     // The tool line gets the outcome from the reply's stream; on a failure, the choice is open again
-    if (!res?.ok) setChosen(null);
+    if (!res?.ok) setAnswered(null);
   }
 
   const ask = ASKS[step.name] ?? RUN_CODE;
@@ -159,14 +162,14 @@ export default function ToolLine({ step }: { step: ToolStep }) {
           <span>Text in this chat tried to instruct the model. {ask.question}</span>
           {approval.detail && <Expandable label={ask.detail} text={approval.detail} />}
           <span className={styles.choices}>
-            <button type="button" className={styles.choiceButton} onClick={() => choose("run")} disabled={chosen !== null}>
+            <button type="button" className={styles.choiceButton} onClick={() => choose("run")} disabled={sending}>
               {ask.yes}
             </button>
             <button
               type="button"
               className={`${styles.choiceButton} ${styles.choiceSafe}`}
               onClick={() => choose("skip")}
-              disabled={chosen !== null}
+              disabled={sending}
             >
               {ask.no}
             </button>
@@ -194,12 +197,18 @@ export default function ToolLine({ step }: { step: ToolStep }) {
                 type="button"
                 className={`${styles.choiceButton} ${styles.choiceSafe}`}
                 onClick={() => choose("remove")}
-                disabled={chosen !== null}
+                disabled={sending}
               >
                 Remove and continue
               </button>
-              <button type="button" className={styles.choiceButton} onClick={() => choose("stop")} disabled={chosen !== null}>
-                Stop
+              <button
+                type="button"
+                className={styles.choiceButton}
+                onClick={() => choose("fine")}
+                disabled={sending}
+                title="This text is harmless: the model gets it, and the flag is kept as a false positive"
+              >
+                Mark fine
               </button>
             </span>
           )}

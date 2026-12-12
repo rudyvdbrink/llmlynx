@@ -262,7 +262,7 @@ export default function SkillsClient({
           <textarea
             className={`${styles.promptArea} ${skillStyles.body}`}
             rows={16}
-            placeholder="The instructions the agent follows when it loads this skill, or when you start a message with its command."
+            placeholder="The instructions the agent follows when it loads this skill, or when a message has its command in it."
             value={body}
             maxLength={MAX_SKILL_BODY}
             onChange={(e) => setBody(e.target.value)}

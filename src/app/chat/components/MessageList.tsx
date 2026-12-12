@@ -18,11 +18,19 @@ import type { DisplayMessage, ReplyStatus } from "@/lib/types";
  * which puts it back in the composer. A message that could not be sent when
  * its turn came says why in place of the note.
  */
-function QueuedMessage({ item, onCancel }: { item: ShownQueueItem; onCancel: (item: ShownQueueItem) => void }) {
+function QueuedMessage({
+  item,
+  skillCommands,
+  onCancel,
+}: {
+  item: ShownQueueItem;
+  skillCommands: string[];
+  onCancel: (item: ShownQueueItem) => void;
+}) {
   return (
     <div className={`${styles.messageRow} ${styles.user}`}>
       <div className={`${styles.bubble} ${styles.queuedBubble}`}>
-        {!!item.content && <MarkdownMessage content={item.content} />}
+        {!!item.content && <MarkdownMessage content={item.content} commands={skillCommands} />}
         {!!item.files?.length && (
           <div className={styles.queuedFiles}>
             {item.files.map((file) => (
@@ -53,6 +61,7 @@ function QueuedMessage({ item, onCancel }: { item: ShownQueueItem; onCancel: (it
 function MessageList({
   messages,
   queue,
+  skillCommands,
   onCancelQueued,
   isStreaming,
   replyStatus,
@@ -61,6 +70,7 @@ function MessageList({
 }: {
   messages: DisplayMessage[];
   queue: ShownQueueItem[]; // the messages that wait for the reply, after it
+  skillCommands: string[]; // the slash commands of the user's skills, which show as chips in messages that are not stored yet
   onCancelQueued: (item: ShownQueueItem) => void;
   isStreaming: boolean;
   replyStatus: ReplyStatus | null;
@@ -113,14 +123,14 @@ function MessageList({
             {/* A message of only files has no bubble */}
             {(!!msg.content || !msg.files?.length) && (
               <div className={styles.bubble}>
-                <MarkdownMessage content={msg.content} />
+                <MarkdownMessage content={msg.content} commands={msg.commands ?? skillCommands} />
               </div>
             )}
           </div>
         );
       })}
       {queue.map((item) => (
-        <QueuedMessage key={item.id} item={item} onCancel={onCancelQueued} />
+        <QueuedMessage key={item.id} item={item} skillCommands={skillCommands} onCancel={onCancelQueued} />
       ))}
       <div ref={endRef} />
     </section>

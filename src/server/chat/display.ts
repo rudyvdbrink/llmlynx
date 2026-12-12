@@ -17,6 +17,7 @@ import { addReasoning, addText, traceText, upsertToolStep } from "@/lib/trace";
 import type { Checkpoint, ContextFill, ConversationWithMessages, Role, StepSecurity, ToolStep, TraceItem } from "@/lib/types";
 import { toolLabel } from "@/server/tools/definitions";
 import { MAX_COUNTED_WINDOW } from "./budget";
+import { givenSkills } from "@/server/skills";
 import type { StoredToolCall } from "./conversation";
 import { checkpointOf } from "./view";
 
@@ -59,7 +60,7 @@ function storedSecurity(value: unknown): StepSecurity | null {
   return {
     flag,
     ...(typeof source === "string" ? { source } : {}),
-    ...(decision === "remove" || decision === "stop" ? { decision } : {}),
+    ...(decision === "remove" || decision === "fine" || decision === "timeout" || decision === "stop" ? { decision } : {}),
     ...(typeof chunk === "string" && chunk ? { chunk } : {}),
     ...(flag === "injection" && falsePositive === true ? { falsePositive } : {}),
   };
@@ -127,6 +128,7 @@ export function toDisplayMessages(rows: Row[], cards: Map<string, FileCard> = ne
         id: row.id,
         role: row.role as Role,
         content: row.content,
+        commands: givenSkills(row.metadata).map((skill) => skill.command),
         ...(files.length ? { files } : {}),
         createdAt: row.createdAt.toISOString(),
       });
