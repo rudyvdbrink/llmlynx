@@ -215,21 +215,27 @@ async function readLines(file: ConversationFile, data: Buffer, args: Args, ctx: 
     used += row.length + 1;
   }
   const lastShown = next - 1;
-  let part = shown.join("\n");
-  // A file from code or the internet is checked before the model reads it, as by characters
-  if (isUntrusted(file)) {
-    if (!ctx.security) return failure(`${file.name} could not be checked, so it cannot be read.`);
-    const checked = await checkFileRead({ file, text: part, tool: "read_file", session: ctx.security, signal: ctx.signal });
-    if ("blocked" in checked) return checked.blocked;
-    part = checked.text;
-  }
-  const range = first === lastShown ? `line ${first}` : `lines ${first} to ${lastShown}`;
-  const notes = [`${file.name}, version ${version}, ${range} of ${lines.length}:`, part];
-  if (longLine) notes.push(longLine);
-  else if (lastShown < last) notes.push(`[Call read_file with start_line=${lastShown + 1} for the next part.]`);
-  // A line shown in part does not count as read
-  const read = { fileId: file.id, name: file.name, unit: "lines" as const, from: first, to: longLine ? lastShown - 1 : lastShown, total: lines.length };
-  return { ...success(notes.join("\n")), ...(read.to >= read.from ? { read } : {}) };
+  return readPart(file, shown.join("\n"), ctx, (part) => {
+    const range = first === lastShown ? `line ${first}` : `lines ${first} to ${lastShown}`;
+    const notes = [`${file.name}, version ${version}, ${range} of ${lines.length}:`, part];
+    if (longLine) notes.push(longLine);
+    else if (lastShown < last) notes.push(`[Call read_file with start_line=${lastShown + 1} for the next part.]`);
+    // A line shown in part does not count as read
+    const read = { fileId: file.id, name: file.name, unit: "lines" as const, from: first, to: longLine ? lastShown - 1 : lastShown, total: lines.length };
+    return { ...success(notes.join("\n")), ...(read.to >= read.from ? { read } : {}) };
+  });
+}
+
+/**
+ * The result `shown` makes of `text`, the part of `file` the model asked for.
+ * A file from code or the internet is scanned for prompt injections first:
+ * when it is flagged, the model gets that result only once the user marks it fine.
+ */
+async function readPart(file: ConversationFile, text: string, ctx: ToolCallContext, shown: (text: string) => ToolResult): Promise<ToolResult> {
+  if (!isUntrusted(file)) return shown(text);
+  if (!ctx.security) return failure(`${file.name} could not be checked, so it cannot be read.`);
+  const checked = await checkFileRead({ file, text, tool: "read_file", session: ctx.security, signal: ctx.signal, shown });
+  return "blocked" in checked ? checked.blocked : shown(checked.text);
 }
 
 export const FILE_TOOLS: ToolDefinition[] = [
@@ -279,30 +285,23 @@ export const FILE_TOOLS: ToolDefinition[] = [
       if (text === null) return failure(`${file.name} could not be read: ${info?.error ?? "unknown error"}`);
       if (start.start >= text.length && text.length > 0) return failure(`${file.name} has only ${text.length} characters.`);
       const end = Math.min(text.length, start.start + ctx.textBudget);
-      let part = text.slice(start.start, end);
-      // A file from code or the internet is scanned for prompt injections before the model reads it
-      const untrusted = isUntrusted(file);
-      if (untrusted) {
-        if (!ctx.security) return failure(`${file.name} could not be checked, so it cannot be read.`);
-        const checked = await checkFileRead({ file, text: part, tool: "read_file", session: ctx.security, signal: ctx.signal });
-        if ("blocked" in checked) return checked.blocked;
-        part = checked.text;
-      }
-      const notes: string[] = [];
-      if (end < text.length) {
-        notes.push(`[Characters ${start.start} to ${end} of ${text.length}. Call read_file with start=${end} for the next part.]`);
-      } else if (start.start > 0) {
-        notes.push(`[Characters ${start.start} to ${end}: the end of ${file.name}.]`);
-      }
-      if (source) notes.push(`[${file.name} is version ${contentVersion(data)}.]`);
-      if (info?.textlessPages?.length) {
-        notes.push(
-          `[Pages ${info.textlessPages.join(", ")} have no text, probably scanned.` +
-            (ctx.vision ? " Look at them with view_pdf_pages.]" : "]")
-        );
-      }
-      const read = { fileId: file.id, name: file.name, unit: "characters" as const, from: start.start, to: end, total: text.length };
-      return { ...success([part || "(The file has no text.)", ...notes].join("\n\n")), read };
+      return readPart(file, text.slice(start.start, end), ctx, (part) => {
+        const notes: string[] = [];
+        if (end < text.length) {
+          notes.push(`[Characters ${start.start} to ${end} of ${text.length}. Call read_file with start=${end} for the next part.]`);
+        } else if (start.start > 0) {
+          notes.push(`[Characters ${start.start} to ${end}: the end of ${file.name}.]`);
+        }
+        if (source) notes.push(`[${file.name} is version ${contentVersion(data)}.]`);
+        if (info?.textlessPages?.length) {
+          notes.push(
+            `[Pages ${info.textlessPages.join(", ")} have no text, probably scanned.` +
+              (ctx.vision ? " Look at them with view_pdf_pages.]" : "]")
+          );
+        }
+        const read = { fileId: file.id, name: file.name, unit: "characters" as const, from: start.start, to: end, total: text.length };
+        return { ...success([part || "(The file has no text.)", ...notes].join("\n\n")), read };
+      });
     },
   },
   {

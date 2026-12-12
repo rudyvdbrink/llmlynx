@@ -10,15 +10,15 @@
 // for the files a click downloads: a file that is not what its name says,
 // such as a web page saved as photo.jpg, is not stored. The file is checked
 // as a file from the internet (checkFile): a virus discards it, an injection
-// withholds it and pauses the reply, and one that could not be checked is
-// not stored. Only the start of its text the model gets here is scanned for
+// withholds it and pauses the reply (it is stored once the user marks it
+// fine), and one that could not be checked is not stored. Only the start of its text the model gets here is scanned for
 // injections; the rest is scanned when the model reads it.
 
 import { baseName, cleanFilePath, extensionOf, fileKind, formatSize, mimeTypeOf, typeLabel } from "@/lib/files";
 import { markdownRef } from "@/lib/inlineImages";
 import { sniffType } from "@/server/files/sniff";
 import { conversationFiles, fileData, findFile } from "@/server/files/store";
-import { checkFile, flaggedResult } from "@/server/security/engine";
+import { checkFile, flaggedResult, markedFine } from "@/server/security/engine";
 import { hostOf } from "@/server/security/urls";
 import { checkUrl } from "@/server/tools/args";
 import { getToolServer } from "@/server/tools/config";
@@ -63,13 +63,17 @@ export type Fetched = { data: Buffer; name: string; type: string; url: string };
  * What storing a fetched file gave: the file for the step and what to tell
  * the model (`stored`); the sandbox had it already (`same`); why it was not
  * kept (`refused`); or the result the model gets instead, when the checks
- * flagged it (`flagged`).
+ * flagged it (`flagged`). For an injection, `withheld` makes that result:
+ * `allow` gives the tool's own one once the user marks the file fine.
  */
 export type Stored =
-  | { outcome: "stored"; file: ToolFile; summary: string; text: string }
+  | StoredFile
   | { outcome: "same"; text: string }
   | { outcome: "refused"; text: string }
-  | { outcome: "flagged"; flag: "virus" | "injection" | "unchecked"; result: ToolResult };
+  | { outcome: "flagged"; flag: "virus" | "unchecked"; result: ToolResult }
+  | { outcome: "flagged"; flag: "injection"; withheld(allow: (stored: StoredFile) => Promise<ToolResult>): ToolResult };
+
+type StoredFile = { outcome: "stored"; file: ToolFile; summary: string; text: string };
 
 /**
  * Stores a fetched file in the chat's sandbox under `wantedName` or its own
@@ -104,10 +108,6 @@ export async function storeDownload(
   const check = await checkFile({ data, name, source: "internet", audit: security.audit, signal: ctx.signal, tool, host: hostOf(fetched.url), preview: room });
   if (check.outcome === "virus") return { outcome: "flagged", flag: "virus", result: flaggedResult("virus", host) };
   if (check.outcome === "unchecked") return { outcome: "flagged", flag: "unchecked", result: flaggedResult("unchecked", host) };
-  if (check.outcome === "injection") {
-    security.context.tainted = true;
-    return { outcome: "flagged", flag: "injection", result: flaggedResult("injection", host, check) };
-  }
 
   const summary = `Downloaded ${fetched.url} to ${name} in the sandbox (${formatSize(data.length)}, ${typeLabel(name)}).`;
   const lines = [summary];
@@ -125,7 +125,18 @@ export async function storeDownload(
     lines.push(check.info?.error ? `Its text could not be read: ${check.info.error}` : "It has no text.");
   }
   const file: ToolFile = { name, mimeType: mimeTypeOf(name), data: data.toString("base64"), origin: "internet", text: check.text, info: check.info };
-  return { outcome: "stored", file, summary, text: lines.join("\n\n") };
+  const stored: StoredFile = { outcome: "stored", file, summary, text: lines.join("\n\n") };
+  if (check.outcome !== "injection") return stored;
+
+  security.context.tainted = true;
+  const { score, chunk } = check;
+  // The start the user marks fine is not asked about again when the model reads the file
+  file.scans = markedFine(check.text.slice(0, room), score);
+  return {
+    outcome: "flagged",
+    flag: "injection",
+    withheld: (allow) => flaggedResult("injection", host, { score, chunk, allow: () => allow(stored) }),
+  };
 }
 
 /**
@@ -166,8 +177,9 @@ export async function webFetch(args: Args, ctx: ToolCallContext): Promise<ToolRe
     { wantedName, tool: "web_fetch" }
   );
   if (stored.outcome === "refused") return failure(stored.text);
-  if (stored.outcome === "flagged") return stored.result;
   if (stored.outcome === "same") return { text: stored.text, images: [], files: [], error: false, scanned: true };
   const via = about.via === "session" ? "\n\n(Downloaded through this chat's browser session, with its cookies.)" : "";
-  return { text: stored.text + via, images: [], files: [stored.file], error: false, scanned: true };
+  const kept = ({ text, file }: StoredFile): ToolResult => ({ text: text + via, images: [], files: [file], error: false, scanned: true });
+  if (stored.outcome === "stored") return kept(stored);
+  return stored.flag === "injection" ? stored.withheld(async (it) => kept(it)) : stored.result;
 }

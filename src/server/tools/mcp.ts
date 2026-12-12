@@ -21,6 +21,7 @@ export type ToolFile = {
   text?: string | null;
   info?: object | null;
   restoredFrom?: string;
+  scans?: Record<string, { flagged: boolean; score: number }>; // what is remembered of its scans (see checkFileRead)
 };
 
 /** What a tool returned: its text, any images and files, and whether it reported an error. */

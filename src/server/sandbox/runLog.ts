@@ -2,7 +2,8 @@
 // (SandboxRun), read again by lines without running the code again, for the
 // part that run_code's result left out. Output a run's result withheld stays
 // withheld; a part read here is scanned like the run's own result, and one
-// that is flagged withholds the whole log from then on.
+// that is flagged withholds the whole log from then on, unless the user marks
+// that part fine.
 
 import { formatSize } from "@/lib/files";
 import { prisma } from "@/server/db/prisma";
@@ -100,10 +101,15 @@ export async function readRunLog(def: ToolDefinition, args: Args, ctx: ToolCallC
   if (!ctx.security) return result;
   // Scanned here rather than after the call, so that a flagged part withholds the log for good
   const checked = await checkAfterCall(def, args, result, ctx.security, ctx.signal);
-  if (checked.security) {
-    // Content that could not be checked now may be checked later; flagged content stays withheld
-    if (checked.security.flag !== "unchecked") await prisma.sandboxRun.update({ where: { id: run.id }, data: { status: "withheld" } });
-    return checked;
-  }
-  return { ...checked, scanned: true };
+  if (!checked.security) return { ...checked, scanned: true };
+  const setStatus = (status: string) => prisma.sandboxRun.update({ where: { id: run.id }, data: { status } });
+  // Content that could not be checked now may be checked later; flagged content stays withheld
+  if (checked.security.flag !== "unchecked") await setStatus("withheld");
+  const { pause } = checked;
+  if (!pause) return checked;
+  const allow = async () => {
+    await setStatus(run.status);
+    return { ...(await pause.allow()), scanned: true };
+  };
+  return { ...checked, pause: { ...pause, allow } };
 }

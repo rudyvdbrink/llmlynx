@@ -1,7 +1,7 @@
 // Tests of the slash commands of skills.
 
 import { describe, expect, it } from "vitest";
-import { BUILTIN_COMMANDS, commandError, leadingCommand, normalizeCommand, splitCommand } from "./skills";
+import { commandError, findCommands, normalizeCommand, withoutCommand } from "./skills";
 
 describe("a skill's slash command", () => {
   it("is stored without its slash, in lowercase", () => {
@@ -18,37 +18,34 @@ describe("a skill's slash command", () => {
     expect(commandError("clear")).toMatch(/command of the chat itself/);
     expect(commandError("x".repeat(33))).toMatch(/too long/);
   });
-
-  it("is found at the start of a message only, followed by a space or nothing", () => {
-    expect(leadingCommand("/review")).toBe("review");
-    expect(leadingCommand("/Review this diff")).toBe("review");
-    expect(leadingCommand("  /review\nthis")).toBe("review");
-    expect(leadingCommand("please /review")).toBeNull();
-    expect(leadingCommand("/etc/hosts is a file")).toBeNull();
-    expect(leadingCommand("/")).toBeNull();
-  });
 });
 
-describe("the command in the composer's text", () => {
-  const commands = [...BUILTIN_COMMANDS, { command: "review", description: "Reviews code." }];
-  const split = (text: string) => {
-    const { command, rest } = splitCommand(text, commands);
-    return [command?.command ?? null, rest];
-  };
+describe("the commands in a text", () => {
+  const find = (text: string) => findCommands(text, ["review", "review-code", "trip"]).map((f) => text.slice(f.start, f.end));
 
-  it("is split off once a space follows it, and nothing of the rest is lost", () => {
-    expect(split("/review ")).toEqual(["review", ""]);
-    expect(split("/Review  this\ndiff ")).toEqual(["review", " this\ndiff "]);
-    expect(split("/review\nthis")).toEqual(["review", "this"]);
-    expect(split("/compact keep the plan")).toEqual(["compact", "keep the plan"]);
+  it("are found at the start, in the middle and at the end", () => {
+    expect(find("/review")).toEqual(["/review"]);
+    expect(find("/Review this diff")).toEqual(["/Review"]);
+    expect(find("please /review this,\nthen /trip")).toEqual(["/review", "/trip"]);
+    expect(findCommands("please /Review this", ["review"])).toEqual([{ command: "review", start: 7, end: 14 }]);
   });
 
-  it("is not there while it is typed, when it is unknown, or later in the text", () => {
-    for (const text of ["", "/", "/review", "/nope this", "please /review this", " /review this"]) expect(split(text)).toEqual([null, text]);
+  it("are found with punctuation after them", () => {
+    expect(find("run /review, then /trip.")).toEqual(["/review", "/trip"]);
   });
 
-  it("is not there when text follows a command that takes none", () => {
-    expect(split("/clear ")).toEqual(["clear", ""]);
-    expect(split("/clear the table")).toEqual([null, "/clear the table"]);
+  it("are words of their own that are known", () => {
+    expect(find("/review-code this")).toEqual(["/review-code"]);
+    for (const text of ["/", "/reviews", "/nope", "/review/all", "/review.md", "a/review", "https://a.example/review", '"/review"']) {
+      expect(find(text)).toEqual([]);
+    }
+    expect(findCommands("/review", [])).toEqual([]);
+  });
+
+  it("are taken out with the space they leave", () => {
+    expect(withoutCommand("/compact", "compact")).toBe("");
+    expect(withoutCommand("/compact keep the plan", "compact")).toBe("keep the plan");
+    expect(withoutCommand("keep the plan /compact", "compact")).toBe("keep the plan");
+    expect(withoutCommand("keep /compact the plan", "compact")).toBe("keep the plan");
   });
 });

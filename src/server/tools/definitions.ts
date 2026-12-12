@@ -63,11 +63,14 @@ export type ToolResult = {
   note?: string; // why the call failed, shown after its label in the chat view, such as "discarded"
   label?: string; // what the chat view shows for the finished call, in place of the tool's own label
   security?: StepSecurity; // what the security checks found in the result; stored with the tool step
-  pause?: { source: string }; // the reply waits for the user's choice about what was flagged: a page's host or a file name
+  // The reply waits for the user's choice about what was flagged (`source`: a page's host or a file
+  // name). `allow` gives what the model gets once the user marked it fine
+  pause?: { source: string; allow(): Promise<ToolResult> };
   deletions?: string[];
   shared?: FileCard[];
   // The tool ran the security checks on its result itself, such as a download (see checkFile)
   scanned?: boolean;
+  fine?: string[]; // parts of `text` the user marked fine, which are not scanned for a prompt injection again
   run?: RunRecord;
   repository?: { path: string; git: string }; // git: a gzipped tar, base64
   // The versions the changed files must still have when the result is stored; else nothing is stored (see staleVersions)

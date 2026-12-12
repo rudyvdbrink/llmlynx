@@ -55,7 +55,7 @@ function chainOf(parts: Part[]): TraceItem[] | null {
  */
 function dotOf(items: TraceItem[]): string {
   const steps = items.flatMap((item) => (item.kind === "tool" ? [item.step] : []));
-  if (steps.some((step) => step.state === "error" || !!step.security)) return styles.dotIssue;
+  if (steps.some((step) => step.state === "error" || (!!step.security && step.security.decision !== "fine"))) return styles.dotIssue;
   return steps.length ? styles.dotTools : styles.dotThinking;
 }
 

@@ -136,7 +136,7 @@ All tools and guards run in their own containers:
 **Scanning.** Everything an agent gets from the internet is checked on the server before a model sees it. Nothing is sent to an outside service for this. ClamAV scans for viruses, and a custom [ONNX export of Llama Prompt Guard 2](https://github.com/rudyvdbrink/PromptGuardONNX) scans for prompt injection. Files you attach yourself are scanned for viruses only.
 
 - A virus: the file is refused, or the web content is thrown away.
-- A prompt injection: the reply pauses, and you choose to remove the content and continue, or to stop. A chevron shows the text that was flagged.
+- A prompt injection: the reply pauses, and you choose to remove the content and continue, or to mark it fine: then the model gets it, and the flagged text is kept in your database as a false positive, to fine-tune the scanner on. A chevron shows the text that was flagged.
 - Content that could not be checked is withheld.
 
 **Secrets.** Passwords and recovery codes are stored as salted bcrypt hashes. API keys for OpenAI and OpenRouter must stay readable to be used, so they are encrypted (AES-256-GCM). Setup creates the encryption key, and a random token for each container. The containers can only be reached from the machine itself and are gated by an access token. 

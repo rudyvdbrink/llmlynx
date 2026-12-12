@@ -9,21 +9,23 @@
 // it arrives (checkFile); of a download, only the start of its text the model
 // gets then is scanned for injections, and the rest when the model reads it
 // (checkFileRead). The guard scans only the text that can carry instructions
-// (extract.ts).
+// (extract.ts). Flagged text is withheld, until the user marks it fine: the
+// flag is then kept as a false positive of the guard (labels.ts).
 
 import type { Prisma } from "@prisma/client";
 import { fileKind } from "@/lib/files";
-import type { ApprovalDecision, PauseDecision, StepSecurity } from "@/lib/types";
+import type { ApprovalDecision, PauseOutcome, StepSecurity } from "@/lib/types";
 import { prisma } from "@/server/db/prisma";
 import { convertFile } from "@/server/files/convert";
-import { isUntrusted, rememberedScan, rememberScan, type ConversationFile, type FileInfo } from "@/server/files/store";
+import { isUntrusted, rememberedScan, rememberScan, type ConversationFile, type FileInfo, type RememberedScan } from "@/server/files/store";
 import type { Args, ToolDefinition, ToolResult } from "@/server/tools/definitions";
 import { contentHash, createAuditLog, type AuditLog } from "./audit";
 import { contextFromSteps, type SecurityContext } from "./context";
 import { formatOf, guardText } from "./extract";
+import { falsePositiveLabel } from "./labels";
 import { FILE_GUARD_TIMEOUT_MS, TOOL_SCAN_TIMEOUT_MS, UPLOAD_VIRUS_TIMEOUT_MS } from "./limits";
 import { openPause } from "./pause";
-import { scanInjection, scanVirus } from "./scan";
+import { scanInjection, scanVirus, type InjectionScan, type VirusScan } from "./scan";
 import { hostOf } from "./urls";
 
 /** The security checks of one chat request: what they know about the conversation, and their log. */
@@ -86,8 +88,9 @@ export async function stillTainted(session: SecuritySession, conversationId: str
  * Marks the prompt injection flag of the stored tool step `stepId` a false
  * positive, at the word of `userId`, whose conversation it must be in: it no
  * longer taints the chat, so code runs without asking. The flagged content
- * stays withheld. The mark is logged. Returns false when there is no such
- * flagged step.
+ * stays withheld, as the reply went on without it. The mark is logged, and the
+ * flagged text kept with it (see labels.ts). Returns false when there is no
+ * such flagged step.
  */
 export async function markFalsePositive(userId: string, stepId: string): Promise<boolean> {
   const step = await prisma.message.findFirst({
@@ -98,7 +101,12 @@ export async function markFalsePositive(userId: string, stepId: string): Promise
   const security = metadata.security as Prisma.JsonObject | undefined;
   if (!step || security?.flag !== "injection") return false;
   if (security.falsePositive === true) return true;
-  await prisma.message.update({ where: { id: stepId }, data: { metadata: { ...metadata, security: { ...security, falsePositive: true } } } });
+  // Stored by saveToolResult from a StepSecurity
+  const label = await falsePositiveLabel({ userId, stepId, tool: step.toolName, security: security as StepSecurity });
+  await prisma.$transaction([
+    prisma.message.update({ where: { id: stepId }, data: { metadata: { ...metadata, security: { ...security, falsePositive: true } } } }),
+    ...(label ? [prisma.injectionLabel.create({ data: label })] : []),
+  ]);
   const audit = createAuditLog(userId, step.conversationId);
   audit.add({ tool: step.toolName ?? undefined, check: "decision", verdict: "allow", reason: "false_positive", decision: "false_positive" });
   await audit.flush();
@@ -111,11 +119,13 @@ export async function markFalsePositive(userId: string, stepId: string): Promise
  * withheld and pauses the reply for the user's choice, and content that could
  * not be checked is withheld. `source` is what was flagged: a page's host, or
  * a file name. `tooLong`: not checked because it was too long to scan in time.
+ * `allow` gives the result of a prompt injection the user marks fine; without
+ * it, there is no pause, for a tool that only leaves the flagged text out.
  */
 export function flaggedResult(
   flag: StepSecurity["flag"],
   source: string,
-  { score, chunk, tooLong }: { score?: number; chunk?: string; tooLong?: boolean } = {}
+  { score, chunk, tooLong, allow }: { score?: number; chunk?: string; tooLong?: boolean; allow?: () => Promise<ToolResult> } = {}
 ): ToolResult {
   const none = { images: [], files: [], error: true };
   if (flag === "virus") {
@@ -139,7 +149,7 @@ export function flaggedResult(
     text: WITHHELD_NOTICE,
     note: "withheld",
     security: { flag, source, ...(score !== undefined ? { score } : {}), ...(chunk ? { chunk } : {}) },
-    pause: { source },
+    ...(allow ? { pause: { source, allow } } : {}),
   };
 }
 
@@ -147,8 +157,9 @@ export function flaggedResult(
  * The checks after a tool call. The result of a tool whose output comes from
  * the internet or from code is scanned for a prompt injection and for
  * malware, in parallel; the model gets it only when both pass (see
- * `flaggedResult` otherwise). What a run did to the sandbox stays, also when
- * its output is withheld. Throws only when `signal` aborts.
+ * `flaggedResult` otherwise), or when the user marks what the first flagged
+ * fine. What a run did to the sandbox stays, also when its output is withheld.
+ * Throws only when `signal` aborts.
  */
 export async function checkAfterCall(
   def: ToolDefinition,
@@ -164,8 +175,10 @@ export async function checkAfterCall(
   const text = result.text.replace(TAG_CHARACTERS, "");
   const host = hostOf(args.url);
   const scan = { timeoutMs: TOOL_SCAN_TIMEOUT_MS, signal, audit, tool: def.name, host };
+  // A part that is not in the text as it was marked is scanned again with the rest
+  const unjudged = (result.fine ?? []).reduce((rest, part) => rest.replace(part, () => ""), text);
   const [injection, ...viruses] = await Promise.all([
-    scanInjection(text, scan),
+    scanInjection(unjudged, scan),
     scanVirus(Buffer.from(text), scan),
     ...result.images.map((image) => scanVirus(Buffer.from(image.data, "base64"), scan)),
   ]);
@@ -179,17 +192,25 @@ export async function checkAfterCall(
     ...(result.run ? { label: def.label(args, "done") } : {}),
   };
 
+  /** The result when none of `scans` flagged anything: withheld when one of them could not be done */
+  const passed = (scans: (InjectionScan | VirusScan)[]): ToolResult => {
+    const unchecked = scans.filter((scan) => scan.status === "unchecked");
+    if (!unchecked.length) return { ...result, text };
+    return { ...flaggedResult("unchecked", source, { tooLong: unchecked.some((scan) => scan.tooLong) }), ...done };
+  };
+
   if (viruses.some((virus) => virus.status === "flagged")) return { ...flaggedResult("virus", source), ...done };
   if (injection.status === "flagged") {
     context.tainted = true;
-    return { ...flaggedResult("injection", source, injection), ...done };
+    // The user's word is about the instructions only: the virus scans still count
+    return { ...flaggedResult("injection", source, { ...injection, allow: async () => passed(viruses) }), ...done };
   }
-  const unchecked = [injection, ...viruses].filter((scan) => scan.status === "unchecked");
-  if (unchecked.length) {
-    return { ...flaggedResult("unchecked", source, { tooLong: unchecked.some((scan) => scan.tooLong) }), ...done };
-  }
+  return passed([injection, ...viruses]);
+}
 
-  return { ...result, text };
+/** What is remembered with a file whose part `text` the user marked fine, as checkFileRead finds it. */
+export function markedFine(text: string, score: number): Record<string, RememberedScan> {
+  return { [contentHash(text.replace(TAG_CHARACTERS, ""))]: { flagged: false, score } };
 }
 
 /**
@@ -199,7 +220,10 @@ export async function checkAfterCall(
  * with the file. Returns the result the model gets in its place when it is
  * flagged or could not be checked (see `flaggedResult`), or null when the
  * model may read it. Hidden Unicode tag characters are removed first: `text`
- * in the answer is what the model may read. Throws only when `signal` aborts.
+ * in the answer is what the model may read. `shown` makes the tool's result of
+ * that text: with it, a flagged part pauses the reply, and the model gets that
+ * result once the user marks it fine, which is remembered with the file.
+ * Throws only when `signal` aborts.
  */
 export async function checkFileRead({
   file,
@@ -207,19 +231,25 @@ export async function checkFileRead({
   tool,
   session,
   signal,
+  shown,
 }: {
   file: Pick<ConversationFile, "id" | "name" | "origin">;
   text: string;
   tool: string;
   session: SecuritySession;
   signal: AbortSignal;
+  shown?: (text: string) => ToolResult;
 }): Promise<{ blocked: ToolResult } | { text: string }> {
   if (!isUntrusted(file)) return { text };
   const clean = text.replace(TAG_CHARACTERS, "");
   const hash = contentHash(clean);
   const flagged = (score: number, chunk?: string) => {
     session.context.tainted = true;
-    return { blocked: flaggedResult("injection", file.name, { score, chunk }) };
+    const allow = shown && (async () => {
+      await rememberScan(file.id, hash, { flagged: false, score });
+      return shown(clean);
+    });
+    return { blocked: flaggedResult("injection", file.name, { score, chunk, allow }) };
   };
 
   const known = await rememberedScan(file.id, hash);
@@ -241,33 +271,50 @@ export async function checkFileRead({
 
 /**
  * Waits for the user's choice about flagged content that paused the reply:
- * "remove" (go on without it) or "stop". `announce` gets the id under which
- * the choice can be sent (see server/security/pause.ts). No choice in time,
- * or a stopped chat, counts as "stop".
+ * "remove" (go on without it) or "fine" (the flag is a false positive, whose
+ * text is kept, see labels.ts). No choice in time gives "timeout" (go on
+ * without it too), and a stopped chat "stop". `announce` gets the id under
+ * which the choice can be sent (see server/security/pause.ts). `security` is
+ * what was flagged, in the stored tool step `stepId`.
  */
 export async function awaitDecision({
   session,
   tool,
   host,
+  stepId,
+  security,
   signal,
   announce,
 }: {
   session: SecuritySession;
   tool: string;
   host: string | null;
+  stepId?: string;
+  security: StepSecurity;
   signal: AbortSignal;
   announce: (pauseId: string) => void;
-}): Promise<PauseDecision> {
+}): Promise<PauseOutcome> {
   const pause = openPause(session.userId, signal);
   announce(pause.id);
   const decision = await pause.decision;
+  if (decision === "fine") {
+    session.audit.add({ tool, check: "decision", verdict: "allow", reason: "false_positive", host, decision: "false_positive" });
+    try {
+      const label = await falsePositiveLabel({ userId: session.userId, stepId, tool, security });
+      if (label) await prisma.injectionLabel.create({ data: label });
+    } catch (err) {
+      // The reply goes on even if this cannot be stored
+      console.error(`Storing a false positive failed: ${(err as Error)?.message || err}`);
+    }
+    return decision;
+  }
   session.audit.add({
     tool,
     check: "decision",
     verdict: "block",
     reason: "injection",
     host,
-    decision: decision === "remove" ? "remove_and_continue" : "stop",
+    decision: decision === "remove" ? "remove_and_continue" : decision,
   });
   return decision;
 }
@@ -303,13 +350,13 @@ export type FileSource = "user" | "internet";
  * The outcome of a file's check, with what the detection table says happens
  * (`action`): a virus refuses a user's file and discards one from the
  * internet; a prompt injection withholds a file from the internet with the
- * pause dialog, so it comes without its text; a file that could not be
- * checked is refused or withheld. For a file from the internet,
- * `flaggedResult` turns the outcome into the tool's result.
+ * pause dialog, and its text is only for when the user marks it fine; a file
+ * that could not be checked is refused or withheld. For a file from the
+ * internet, `flaggedResult` turns the outcome into the tool's result.
  */
 export type FileCheck =
   | { outcome: "clean"; text: string | null; info: FileInfo | null }
-  | { outcome: "injection"; action: "pause"; score: number; chunk?: string }
+  | { outcome: "injection"; action: "pause"; score: number; chunk?: string; text: string; info: FileInfo | null }
   | { outcome: "virus"; action: "refuse" | "discard"; signature: string }
   | { outcome: "unchecked"; action: "refuse" | "withhold" };
 
@@ -373,7 +420,9 @@ export async function checkFile({
 
   const shown = preview === undefined ? text : text.slice(0, preview);
   const injection = await scanInjection(guardText(shown, formatOf(name, text)), { timeoutMs: FILE_GUARD_TIMEOUT_MS, signal, audit, tool, host });
-  if (injection.status === "flagged") return { outcome: "injection", action: "pause", score: injection.score, chunk: injection.chunk };
+  if (injection.status === "flagged") {
+    return { outcome: "injection", action: "pause", score: injection.score, chunk: injection.chunk, text, info };
+  }
   if (injection.status === "unchecked") return unchecked;
   return { outcome: "clean", text, info };
 }

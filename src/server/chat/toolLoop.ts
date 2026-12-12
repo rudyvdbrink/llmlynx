@@ -159,7 +159,8 @@ export function addToLastMessage<Message extends { content: string }>(messages: 
  * server/security/engine.ts), it is withheld and the reply pauses: `sendPause`
  * announces the pause, and the loop waits for the user's choice. "remove" goes
  * on with the notice that the content was withheld as the call's result;
- * "stop" ends the reply: no further call runs and the model gets no further turn.
+ * "fine" goes on with the content itself, which takes the notice's place. No
+ * choice in time goes on as "remove" does.
  */
 export async function runToolLoop<Turn extends ModelTurn>({
   tools,
@@ -251,7 +252,7 @@ export async function runToolLoop<Turn extends ModelTurn>({
       sendTool({ id: call.id, approval });
     }
 
-    let result: ToolResult = refused
+    const first: ToolResult = refused
       ? refused.result
       : approval?.decision === "skip"
         ? sends
@@ -274,11 +275,66 @@ export async function runToolLoop<Turn extends ModelTurn>({
           ? // The results of one round share the room that is kept for them
             await runTool(def, call.arguments, { ...toolContext!, textBudget: context?.resultChars() ?? toolContext!.textBudget, signal })
           : { text: `Error: there is no tool named ${call.name}.`, images: [], files: [], error: true };
+    let { result, message, stepId } = await settle(first, { def, call, refused, sent, approval });
+
+    // The flagged content is withheld and stored as such; what happens next is the user's choice
+    while (result.pause && result.security && session) {
+      const { pause, security } = result;
+      const decision = await awaitDecision({
+        session,
+        tool: call.name,
+        host: hostOf(call.arguments.url),
+        stepId,
+        security,
+        signal,
+        announce: (id) => sendPause({ id, tool: call.id, source: pause.source }),
+      });
+      if (decision !== "fine") {
+        await reply.saveToolDecision(call.id, decision);
+        sendTool({ id: call.id, security: { ...security, decision } });
+        return { result, message, stop: decision === "stop" };
+      }
+      // The model gets the content after all, unless something else is wrong with it
+      const allowed = await pause.allow();
+      const marked = { ...security, decision, falsePositive: true };
+      ({ result, message, stepId } = await settle(
+        { ...allowed, security: allowed.security ?? marked },
+        { def, call, refused, sent, approval, replaces: true }
+      ));
+    }
+    return { result, message, stop: false };
+  }
+
+  /**
+   * Stores `result` as that of `call` and announces it. Returns it as the
+   * model gets it, also as a message of the view, and the id of the stored
+   * step. With `replaces`, it takes the place of the call's result that was
+   * withheld until now.
+   */
+  async function settle(
+    result: ToolResult,
+    {
+      def,
+      call,
+      refused,
+      sent,
+      approval,
+      replaces = false,
+    }: {
+      def: ToolDefinition | undefined;
+      call: StoredToolCall;
+      refused: { note: string } | null;
+      sent: (text: string, error: boolean) => string;
+      approval?: { decision: ApprovalDecision };
+      replaces?: boolean;
+    }
+  ): Promise<{ result: ToolResult; message: ToolMessage; stepId?: string }> {
     let state: "done" | "error" = result.error ? "error" : "done";
     const note = refused ? refused.note : result.note;
     const errorLabel = (why: string) => `${def?.label(call.arguments, "error") ?? `Could not use ${call.name}`} (${why})`;
     let label = (result.label ?? def?.label(call.arguments, state) ?? `Could not use ${call.name}`) + (note ? ` (${note})` : "");
     const { security } = result;
+    const withheld = !!security && security.decision !== "fine";
     // A result the model already has in view is not sent a second time
     const copy = refused ? {} : secondCopy(view, call.name, result);
     const saved = await reply.saveToolResult({
@@ -301,6 +357,7 @@ export async function runToolLoop<Turn extends ModelTurn>({
       sameAs: copy.sameAs,
       read: result.read,
       run: result.run,
+      replaces,
     });
     // Changes that could not be stored, such as files that changed meanwhile: the model is told, and nothing changed
     if (saved.failure) {
@@ -335,7 +392,7 @@ export async function runToolLoop<Turn extends ModelTurn>({
         : {}),
     };
     // A run whose output the model did not get shows as withheld in the sandbox panel
-    if (result.run) await reply.saveSandboxRun(call.id, security ? { ...result.run, status: "withheld" } : result.run);
+    if (result.run) await reply.saveSandboxRun(call.id, withheld ? { ...result.run, status: "withheld" } : result.run, replaces);
     const [attachmentId] = saved.imageIds;
     sendTool({
       id: call.id,
@@ -348,20 +405,7 @@ export async function runToolLoop<Turn extends ModelTurn>({
     });
     const cards = [...shownInChat(call.name, saved.files), ...(result.shared ?? [])];
     if (cards.length) sendFiles(cards);
-    if (!result.pause || !security || !toolContext?.security) return { result, message, stop: false };
-
-    // The flagged content is withheld and stored as such; what happens next is the user's choice
-    const { source } = result.pause;
-    const decision = await awaitDecision({
-      session: toolContext.security,
-      tool: call.name,
-      host: hostOf(call.arguments.url),
-      signal,
-      announce: (id) => sendPause({ id, tool: call.id, source }),
-    });
-    await reply.saveToolDecision(call.id, decision);
-    sendTool({ id: call.id, security: { ...security, decision } });
-    return { result, message, stop: decision === "stop" };
+    return { result, message, stepId: saved.id };
   }
 
   // The ids of the image files sent last: none at first, so that an empty sandbox sends nothing

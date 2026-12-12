@@ -22,13 +22,13 @@ import type { Checkpoint, JobInfo, QueueItem } from "@/lib/types";
 import { createBudget } from "./budget";
 import { makeCheckpoint, SummaryFailed } from "./checkpoint";
 import type { ContextConfig } from "./context";
-import { commandSkill } from "@/server/skills";
+import { commandSkills } from "@/server/skills";
 import {
   createAssistantReply,
   messageFiles,
   resolveConversation,
   saveCheckpointStep,
-  saveCommandSkill,
+  saveCommandSkills,
   saveMemory,
   saveUserMessage,
 } from "./conversation";
@@ -145,8 +145,8 @@ async function startReply({
   const room = (files: { name: string; size: number }[]) => roomError(current, files);
   const sent = uploads.length ? { userId, ids: uploads, problem, room } : null;
   const { messageId, position } = await saveUserMessage(conversationId, message, target.modelKey, requestId, sent);
-  // A message that starts with the slash command of one of the user's skills gives the model that skill
-  await saveCommandSkill(messageId, await commandSkill(userId, message));
+  // A message with the slash commands of the user's skills gives the model those skills
+  await saveCommandSkills(messageId, await commandSkills(userId, message));
 
   const userFiles = await messageFiles(messageId);
   const reply = createAssistantReply({

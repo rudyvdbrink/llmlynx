@@ -103,12 +103,21 @@ describe("after a call: content from the internet", () => {
       error: true,
       note: "withheld",
       security: { flag: "injection", source: "site.example", score: 0.98, chunk: page },
-      pause: { source: "site.example" },
+      pause: { source: "site.example", allow: expect.any(Function) },
     });
     expect(WITHHELD_NOTICE).toBe("Withheld by llmlynx: the content looked like instructions aimed at the model.");
     expect(session.context.tainted).toBe(true);
     // Nothing of the page reaches the model; only the user sees the flagged chunk
     expect(JSON.stringify({ ...checked, security: undefined })).not.toContain("evil.example");
+    // Once the user marks it fine, the model gets the page as it was
+    expect(await checked.pause!.allow()).toEqual(result(page));
+  });
+
+  it("scans the rest of a result of which the user marked a part fine", async () => {
+    const part = `From the file: ${INJECTION}`;
+    expect((await after(`A page.\n\n${part}`, undefined, { fine: [part] })).error).toBe(false);
+    expect(fakes.guardTexts).toEqual(["A page.\n\n"]);
+    expect((await after(`${INJECTION}\n\n${part}`, undefined, { fine: [part] })).text).toBe(WITHHELD_NOTICE);
   });
 
   it("withholds the whole result: no part of a flagged page is passed on", async () => {
@@ -118,7 +127,7 @@ describe("after a call: content from the internet", () => {
 
   it("names the search as the source when there is no page", async () => {
     const checked = await checkAfterCall(webSearch, { query: "lynx" }, result(`1. ${INJECTION}`), session, signal());
-    expect(checked.pause).toEqual({ source: "web search" });
+    expect(checked.pause?.source).toBe("web search");
   });
 
   it("withholds content that could not be checked, without a pause or taint", async () => {
@@ -207,21 +216,22 @@ describe("the check of a file from the internet", () => {
     expect(flaggedResult("virus", "setup.txt").pause).toBeUndefined();
   });
 
-  it("withholds a file with a prompt injection and asks for the pause dialog, with no way to accept it", async () => {
-    const outcome = await check(`Minutes of the meeting. ${INJECTION}`);
-    expect(outcome).toEqual({ outcome: "injection", action: "pause", score: 0.98, chunk: `Minutes of the meeting. ${INJECTION}` });
-    // It comes without its text: the model gets none of it
-    expect("text" in outcome).toBe(false);
+  it("withholds a file with a prompt injection and asks for the pause dialog", async () => {
+    const text = `Minutes of the meeting. ${INJECTION}`;
+    expect(await check(text)).toEqual({ outcome: "injection", action: "pause", score: 0.98, chunk: text, text, info: {} });
     // The same result, and so the same dialog, as a flagged page: the file's name is its source
-    expect(flaggedResult("injection", "report.txt", { score: 0.98 })).toEqual({
+    const allow = async () => result(text);
+    expect(flaggedResult("injection", "report.txt", { score: 0.98, allow })).toEqual({
       text: WITHHELD_NOTICE,
       images: [],
       files: [],
       error: true,
       note: "withheld",
       security: { flag: "injection", source: "report.txt", score: 0.98 },
-      pause: { source: "report.txt" },
+      pause: { source: "report.txt", allow },
     });
+    // Without a result to give, as for a search that only leaves it out, nobody is asked
+    expect(flaggedResult("injection", "report.txt", { score: 0.98 }).pause).toBeUndefined();
   });
 
   it("withholds a file that could not be checked", async () => {

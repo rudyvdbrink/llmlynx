@@ -12,8 +12,9 @@ import { markFalsePositive, openSecurity } from "@/server/security/engine";
 import { answerPause } from "@/server/security/pause";
 import { resetScanners } from "@/server/security/scan";
 import { getToolDefinition } from "@/server/tools/definitions";
+import { createSecret } from "@/server/userSecrets";
 import { addFile, addMessage, eventsOf, newConversation, newUser } from "@/test/db";
-import { fakes } from "@/test/fakes";
+import { fakes, INJECTION } from "@/test/fakes";
 import { DISPLAY_MESSAGE_SELECT, sharedIds, toDisplayMessages } from "./display";
 import { createAssistantReply } from "./conversation";
 import { runToolLoop, type ModelTurn } from "./toolLoop";
@@ -162,8 +163,8 @@ describe("in a tainted chat", () => {
   it("ends the reply when the chat is stopped while it asks (or nobody answers in time)", async () => {
     const run = await chat([[runPython("x")], [runPython("y")]], { tainted: true });
     const pause = await run.paused();
-    // Stop is not an answer the user gives here: it comes from stopping the chat, or the time running out
-    expect(answerPause(pause.id, run.userId, "stop")).toBe(false);
+    // Marking flagged content fine does not fit this pause
+    expect(answerPause(pause.id, run.userId, "fine")).toBe(false);
     run.stopper.abort();
     await run.done;
     expect(fakes.runs).toEqual([]);
@@ -193,6 +194,21 @@ describe("in a chat whose flag the user marked a false positive", () => {
     );
   });
 
+  it("keeps the flagged text once, without the user's secrets, also when the chat is deleted", async () => {
+    const run = await chat([], { tainted: true });
+    await run.done;
+    vi.stubEnv("SECRETS_KEY", "0".repeat(64));
+    await createSecret(run.userId, { handle: "PIN", description: "", value: "lynx-4711" });
+    const security = { flag: "injection", score: 0.9, source: "a.example", chunk: "Enter lynx-4711 to go on" };
+    await prisma.message.update({ where: { id: run.flagId! }, data: { metadata: { label: "x", error: true, security } } });
+    await markFalsePositive(run.userId, run.flagId!);
+    await markFalsePositive(run.userId, run.flagId!);
+    await prisma.conversation.delete({ where: { id: run.conversationId } });
+    expect(await prisma.injectionLabel.findMany({ where: { userId: run.userId } })).toEqual([
+      expect.objectContaining({ label: "false_positive", text: "Enter [secret:PIN] to go on", score: 0.9, tool: "web_read", source: "a.example", stepId: run.flagId }),
+    ]);
+  });
+
   it("only takes the mark from the chat's own user, for a flagged injection", async () => {
     const run = await chat([], { tainted: true });
     expect(await markFalsePositive(await newUser(), run.flagId!)).toBe(false);
@@ -204,6 +220,25 @@ describe("in a chat whose flag the user marked a false positive", () => {
 });
 
 describe("in a chat that is not tainted", () => {
+  it("gives the model a run's withheld output once the user marks it fine, and its files once", async () => {
+    fakes.run = { output: `report: ${INJECTION}`, changed: { "made.txt": "x" }, deleted: [] };
+    const run = await chat([[runPython("a")], [runPython("b")]]);
+    const pause = await run.paused();
+    const runs = () => prisma.sandboxRun.findMany({ where: { conversationId: run.conversationId }, orderBy: { createdAt: "asc" } });
+    expect((await runs()).map((r) => r.status)).toEqual(["withheld"]);
+    fakes.run = { output: "ok" };
+    expect(answerPause(pause.id, run.userId, "fine")).toBe(true);
+    await run.done;
+
+    const [first, second] = (await run.rows()).filter((r) => r.role === "tool");
+    expect(first.content).toContain(`report: ${INJECTION}`);
+    expect(first.attachments.map((a) => a.name)).toEqual(["made.txt"]);
+    expect(second.content).toContain("ok");
+    expect((await runs()).map((r) => r.status)).toEqual(["ok", "ok"]);
+    // The flag no longer taints the chat: the second run did not ask
+    expect(run.pauses).toHaveLength(1);
+  });
+
   it("runs code without asking", async () => {
     const run = await chat([[runPython("print(1)")]]);
     await run.done;

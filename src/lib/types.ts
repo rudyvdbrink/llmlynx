@@ -9,20 +9,26 @@ export type Role = "user" | "assistant" | "system";
 // `images` (on the server only) are the images the model gets with the message, base64
 export type ChatMessage = { role: Role; content: string; images?: { mimeType: string; data: string }[] };
 
-// What the user chose when a reply paused over flagged content from the internet
-export type PauseDecision = "remove" | "stop";
+// What the user chose when a reply paused over flagged content from the internet: go on without it,
+// or mark it fine (the flag is a false positive), so the model gets it after all
+export type PauseDecision = "remove" | "fine";
+
+// How such a pause ended: with that choice, or without one. "timeout": nobody chose in time, so the
+// reply went on without the content. "stop": the reply was stopped.
+export type PauseOutcome = PauseDecision | "timeout" | "stop";
 
 // What the user chose when a reply in a tainted chat asked before running code: run it, or go on without
 export type ApprovalDecision = "run" | "skip";
 
 // What the security checks found in a tool's result, which the model then did
-// not get: text that looks like instructions aimed at the model ("injection"),
-// malware ("virus"), or content that could not be checked ("unchecked").
+// not get (unless the user marked it fine): text that looks like instructions
+// aimed at the model ("injection"), malware ("virus"), or content that could
+// not be checked ("unchecked").
 export type StepSecurity = {
   flag: "injection" | "virus" | "unchecked";
   score?: number; // the classifier's score, 0 to 1
   source?: string; // what was flagged: a page's host, or a file name
-  decision?: PauseDecision; // what the user chose, once they did
+  decision?: PauseOutcome; // how the reply's pause over it ended, once it did
   chunk?: string; // injection: the text the classifier flagged (its chunk with the highest score), for the user only
   falsePositive?: boolean; // injection: the user marked the flag a false positive, so it no longer taints the chat
 };
@@ -66,8 +72,10 @@ export type TraceItem =
 // the names in its text are matched against (see lib/inlineImages.ts): while
 // it streams, those of the sandbox; once stored, those its text showed. A
 // message with `checkpoint` is not one of the conversation: it marks where the
-// user had the conversation summarised.
+// user had the conversation summarised. `commands` are the slash commands of a
+// user message that gave the model a skill; a message that is being sent has none yet.
 export type DisplayMessage = ChatMessage & {
+  commands?: string[];
   trace?: TraceItem[];
   files?: FileCard[];
   imageFiles?: FileCard[];
@@ -114,6 +122,7 @@ export type ConversationWithMessages = ConversationSummary & {
     id: string;
     role: Role;
     content: string;
+    commands?: string[]; // a user message's: the slash commands that gave the model a skill
     trace?: TraceItem[];
     files?: FileCard[];
     imageFiles?: FileCard[]; // a reply's: the image files its text shows

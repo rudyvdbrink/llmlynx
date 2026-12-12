@@ -395,6 +395,10 @@ describe("run_code for checks", () => {
     const flagged = await chat.call("read_run_log", { run: run.id, start_line: 140, end_line: 160 });
     expect(flagged.text).toBe(WITHHELD_NOTICE);
     expect((await chat.call("read_run_log", { run: run.id, start_line: 1, end_line: 5 })).text).toMatch(/^Error: The output of this run was withheld/);
+    // Marked fine, the model gets the part, and the log can be read again
+    const allowed = await flagged.pause!.allow();
+    expect(allowed).toMatchObject({ error: false, text: expect.stringContaining(INJECTION) });
+    expect((await chat.call("read_run_log", { run: run.id, start_line: 1, end_line: 5 })).text).toContain("noise 4");
   });
 
   it("lists failing pytest tests apart from errors, with the line each one points to", async () => {

@@ -188,15 +188,20 @@
 
 .composer textarea::placeholder { color: var(--muted); }
 
-/* A hidden copy of the text, wrapped as the textarea wraps it (see fit in Composer.tsx) */
+/* A hidden copy of the text, right under the textarea's and wrapped as it is (see fit in
+   Composer.tsx). The chips in it show. */
 .composerMirror {
   position: absolute;
-  top: 0;
+  top: 11px;
   left: 0;
   visibility: hidden;
   pointer-events: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+}
+/* On iPhones and iPads, a textarea has 3px more on either side of its text */
+@supports (-webkit-touch-callout: none) {
+  .composerMirror { border-inline: 3px solid transparent; }
 }
 
 /* Beside the last line, 1px lower than its middle, so a line above stays clear
@@ -974,47 +979,38 @@
   overflow-wrap: anywhere;
 }
 
-/* The command that will be applied, before the text on its first line. Clicks beside
-   the remove button go to the textarea under it. */
+/* The commands that will be applied, over those in the textarea (see commandText.ts). It lights up
+   what is under it, so that the textarea's own text, selection and cursor show in the chips. Clicks
+   beside a remove button go to the textarea. */
 .commandChipLayer {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  mix-blend-mode: screen;
   pointer-events: none;
 }
+/* Nothing here may take room in the line: the text stays right over the textarea's */
 .commandChip {
-  position: absolute;
-  /* Centred on the first line */
-  top: 9px;
-  left: 9px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  max-width: calc(100% - 18px);
-  height: 28px;
-  padding: 0 3px 0 11px;
-  border: 1px solid color-mix(in srgb, var(--accent) 65%, transparent);
-  border-radius: 999px;
-  background: #1d2f55;
-  color: #fff;
-  font-size: 13px;
-  line-height: 20px;
+  visibility: visible;
+  padding-block: 2px;
+  border-radius: 11px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background: #12264b;
+  box-shadow: inset 0 0 0 1px #254a8c;
+  color: transparent;
 }
-.commandChipName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-}
+.commandChipEnd { position: relative; }
 .commandChipRemove {
-  position: relative;
-  flex: none;
+  position: absolute;
+  top: 50%;
+  right: 3px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
+  margin-top: -9px;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -1027,10 +1023,22 @@
 .commandChipRemove::after {
   content: "";
   position: absolute;
-  inset: -6px -8px -6px -4px;
+  inset: -6px -5px -6px -3px;
 }
-.commandChipRemove:hover,
-.commandChipRemove:focus-visible { color: #fff; background: rgba(255, 255, 255, 0.14); outline: none; }
+.commandChipRemove:hover { color: #fff; background: rgba(255, 255, 255, 0.14); }
+
+/* In a message of the user */
+.bubble .commandTag {
+  display: inline-block;
+  background: #1d2f55;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 65%, transparent);
+  color: #fff;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  line-height: 1.6;
+}
 
 /* ===== Files: attached in the composer, and as cards in messages ===== */
 

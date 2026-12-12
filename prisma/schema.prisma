@@ -22,6 +22,7 @@ model User {
   requestSetups    RequestSetup[]
   uploads          Upload[]
   securityEvents   SecurityEvent[]
+  injectionLabels  InjectionLabel[]
   secrets          UserSecret[]
   skills           Skill[]
 }
@@ -88,7 +89,7 @@ model Message {
   // Anything else about the step, such as token usage, or data a provider needs
   // back to continue the conversation (for example signed reasoning). Tool
   // steps keep what the chat view shows of them: { label, icon, error }, and
-  // what the security checks found in the result: security: { flag, score?, decision? }.
+  // what the security checks found in the result: security: { flag, score?, decision?, falsePositive? }.
   metadata       Json?
   createdAt      DateTime      @default(now())
   attachments    MessageAttachment[]
@@ -279,6 +280,24 @@ model SecurityEvent {
 
   @@index([userId, createdAt])
   @@index([conversationId])
+}
+
+// Text the prompt injection guard flagged and the user then judged by hand,
+// kept to fine-tune the guard on. Unlike the audit log it holds the text. It
+// stays when the conversation is deleted, and goes with the account.
+model InjectionLabel {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label     String   // "false_positive": the user marked the text fine
+  text      String   // the chunk that scored highest, as the guard read it, without the user's secrets
+  score     Float?   // the classifier's score, 0 to 1
+  tool      String?  // the tool whose result it was in
+  source    String?  // where it came from: a page's host, or a file name
+  stepId    String?  // the tool step (Message) it was flagged in, which may be gone
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 // What a model was given besides the conversation: the system prompt, the
