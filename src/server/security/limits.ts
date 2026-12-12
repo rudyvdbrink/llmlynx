@@ -16,7 +16,10 @@ export const FILE_GUARD_TIMEOUT_MS = 180_000;
 export const VERDICT_CACHE_SIZE = 500;
 
 // --- Dialogs and drafts
-/** A paused reply stops by itself after this long without an answer */
+/**
+ * How long a paused reply waits for an answer. Without one, it goes on without
+ * the flagged content, or stops when it asked to run code
+ */
 export const PAUSE_TIMEOUT_MS = 10 * 60 * 1000;
 /** A file that was attached but never sent is deleted after this long */
 export const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
