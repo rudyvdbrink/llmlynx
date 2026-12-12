@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import styles from "../Account.module.css";
-import StatusLine, { type Status } from "./StatusLine";
+import styles from "../account/Account.module.css";
+import StatusLine, { type Status } from "../account/components/StatusLine";
 import type { SecretSummary } from "@/lib/types";
 
 // Saves (POST, PATCH) or removes (DELETE) a secret. Returns the user's secrets,
@@ -155,9 +155,6 @@ export default function SecretsCard({ initialSecrets }: { initialSecrets: Secret
 
   return (
     <section className={styles.card} aria-labelledby="secrets-title">
-      <h2 id="secrets-title" className={styles.sectionTitle}>
-        Secrets
-      </h2>
       <p className={styles.help}>
         Values your agents can fill into web pages without ever seeing them, such as logins. Wherever one would show to
         a model or in a chat, it reads <code>[secret:HANDLE]</code>. Secrets are stored encrypted and are not shown

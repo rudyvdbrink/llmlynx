@@ -156,8 +156,7 @@ export default function SkillsClient({
         activeConversationId: null,
         onNewConversation: goToChat,
         onOpenConversation: openInChat,
-        footerNavLabel: "Back to agents",
-        footerNavHref: backHref,
+        agentsHref: backHref,
       }}
     >
       <div className={`${chatStyles.chatArea} ${styles.agentsArea}`}>

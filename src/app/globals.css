@@ -14,12 +14,21 @@
   --link: #7bb3f9;
   --link-hover: #b4d4fc;
 
-  /* The complement of --link, for what must stand apart from it: the selected model, and the selected or hovered conversation */
+  /* The complement of --link, for what must stand apart from it: the selected model */
   --amber: #f9bf7b;
 
   /* Controls: inputs, buttons, list items, menus */
   --surface: #0b1220;
   --surface-hover: #0e1628;
+
+  /* The side bars have no outlines: fills set apart what can be clicked there. They
+     lie over --panel: a field, a row under the pointer, and the selected row */
+  --field: rgba(148, 178, 230, 0.07);
+  --row-hover: rgba(148, 178, 230, 0.06);
+  --row-active: rgba(148, 178, 230, 0.13);
+  --text-soft: #c3cdda;
+  /* What floats over them: menus and lists */
+  --raised: #141e31;
 
   --scrollbar: #2a3446;
 

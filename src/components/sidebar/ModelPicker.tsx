@@ -19,8 +19,8 @@ export type PickerItem = {
 };
 
 /**
- * A select-like button that opens a searchable list, for lists too long for a
- * plain select. The parent owns `open`, so it can also open the list itself.
+ * A select-like button that opens a list, which can be searched when there is a
+ * `searchPlaceholder`. The parent owns `open`, so it can also open the list itself.
  */
 export default function ModelPicker({
   label,
@@ -36,6 +36,7 @@ export default function ModelPicker({
   emptyText,
   searchPlaceholder,
   disabled,
+  icon,
   triggerClassName,
   openAtTop,
 }: {
@@ -49,9 +50,11 @@ export default function ModelPicker({
   loading?: boolean;
   notice?: string | null;
   noticeIsError?: boolean;
-  emptyText: string;
-  searchPlaceholder: string;
+  emptyText?: string;
+  searchPlaceholder?: string;
   disabled?: boolean;
+  // Shown on the button, before the current value
+  icon?: React.ReactNode;
   triggerClassName?: string;
   // Open at the start of the list, even when the current value is further down
   openAtTop?: boolean;
@@ -97,9 +100,11 @@ export default function ModelPicker({
     close(true);
   }
 
-  // Focus the search field on open (not on mobile, where focus opens the keyboard).
+  // Focus the search field on open (not on mobile, where focus opens the keyboard), or else the list.
   useEffect(() => {
-    if (isOpen && !isNarrowViewport()) searchRef.current?.focus();
+    if (!isOpen) return;
+    if (!searchRef.current) listRef.current?.focus({ preventScroll: true });
+    else if (!isNarrowViewport()) searchRef.current.focus();
   }, [isOpen]);
 
   // Keep the highlighted item in view, unless the list is to open at its start
@@ -126,7 +131,7 @@ export default function ModelPicker({
     };
   });
 
-  function onSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+  function onListKeyDown(e: React.KeyboardEvent<HTMLElement>) {
     const move = (step: number) => {
       e.preventDefault();
       // Disabled items are skipped, in the direction of the move
@@ -139,7 +144,7 @@ export default function ModelPicker({
     else if (e.key === "ArrowUp") move(-1);
     else if (e.key === "PageDown") move(10);
     else if (e.key === "PageUp") move(-10);
-    else if (e.key === "Enter") {
+    else if (e.key === "Enter" || (e.key === " " && !searchPlaceholder)) {
       e.preventDefault();
       if (activeItem && !activeItem.disabled) pick(activeItem);
     } else if (e.key === "Tab") close(false);
@@ -164,31 +169,34 @@ export default function ModelPicker({
         }}
         disabled={disabled}
       >
+        {icon}
         <span className={styles.pickerValue}>{valueLabel}</span>
       </button>
 
       {isOpen && (
         <div className={styles.pickerPopover}>
-          <input
-            ref={searchRef}
-            type="search"
-            className={styles.pickerSearch}
-            placeholder={searchPlaceholder}
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setActiveValue(null);
-            }}
-            onKeyDown={onSearchKeyDown}
-            role="combobox"
-            aria-label={searchPlaceholder}
-            aria-expanded="true"
-            aria-controls={listId}
-            aria-autocomplete="list"
-            aria-activedescendant={activeItem ? optionId(activeIndex) : undefined}
-            autoComplete="off"
-            spellCheck={false}
-          />
+          {searchPlaceholder && (
+            <input
+              ref={searchRef}
+              type="search"
+              className={styles.pickerSearch}
+              placeholder={searchPlaceholder}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setActiveValue(null);
+              }}
+              onKeyDown={onListKeyDown}
+              role="combobox"
+              aria-label={searchPlaceholder}
+              aria-expanded="true"
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={activeItem ? optionId(activeIndex) : undefined}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          )}
 
           {notice && <p className={`${styles.pickerNote} ${noticeIsError ? styles.pickerNoteError : ""}`}>{notice}</p>}
           {loading && <p className={styles.pickerNote}>Loading…</p>}
@@ -196,7 +204,19 @@ export default function ModelPicker({
             <p className={styles.pickerNote}>{query ? "No matches" : emptyText}</p>
           )}
 
-          <ul className={styles.pickerList} id={listId} role="listbox" aria-label={label} ref={listRef}>
+          <ul
+            className={styles.pickerList}
+            id={listId}
+            role="listbox"
+            aria-label={label}
+            ref={listRef}
+            // Without a search field, the list itself takes the keys
+            {...(!searchPlaceholder && {
+              tabIndex: -1,
+              onKeyDown: onListKeyDown,
+              "aria-activedescendant": activeItem ? optionId(activeIndex) : undefined,
+            })}
+          >
             {filtered.map((item, index) => (
               <Fragment key={item.value}>
                 {item.group && item.group !== filtered[index - 1]?.group && (
@@ -212,7 +232,7 @@ export default function ModelPicker({
                   data-active={index === activeIndex && !item.disabled}
                   className={`${styles.pickerOption} ${item.external ? styles.pickerOptionExternal : ""}`}
                   title={item.fullName}
-                  // Keep focus in the search field while clicking.
+                  // Keep focus where it is while clicking.
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseMove={() => {
                     if (!item.disabled) setActiveValue(item.value);

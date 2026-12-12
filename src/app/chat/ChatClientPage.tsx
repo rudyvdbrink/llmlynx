@@ -134,7 +134,7 @@ export default function ChatClientPage({
     open(initialConversationId);
   }, [initialConversationId, open]);
 
-  // The agents and account pages link back to this conversation
+  // The other pages link back to this conversation
   useEffect(() => rememberChat(activeConversationId), [activeConversationId]);
 
   // The chat has a sandbox from its first run, install or download on: then its panel's chevron shows
@@ -212,8 +212,6 @@ export default function ChatClientPage({
         onOpenConversation: handleOpenConversation,
         onRenameConversation: renameConversation,
         onDeleteConversation: handleDeleteConversation,
-        footerNavLabel: "Agents",
-        footerNavHref: "/agents",
       }}
     >
       {/* Inside the page, so it stays centered on the space beside the sidebar */}

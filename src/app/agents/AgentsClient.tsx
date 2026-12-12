@@ -9,7 +9,6 @@ import ModelPicker, { type PickerItem } from "@/components/sidebar/ModelPicker";
 import sidebarStyles from "@/components/sidebar/Sidebar.module.css";
 import { useConversationList } from "@/hooks/useConversationList";
 import { useSkillList } from "@/hooks/useSkillList";
-import { useLastChatHref } from "@/hooks/useLastChat";
 import {
   notifyAgentsChanged,
   useAgentList,
@@ -75,7 +74,6 @@ export default function AgentsClient({
 
   // Sidebar state (auth ensured by server)
   const conversationList = useConversationList();
-  const lastChatHref = useLastChatHref();
   const [sidebarSelection, setSidebarSelection] = useState(initialSelection ?? DEFAULT_SELECTION);
   const goToChat = () => router.push("/chat");
   const openInChat = (id: string) => router.push(`/chat?conversation=${encodeURIComponent(id)}`);
@@ -393,8 +391,6 @@ export default function AgentsClient({
         activeConversationId: null,
         onNewConversation: goToChat,
         onOpenConversation: openInChat,
-        footerNavLabel: "Back to chat",
-        footerNavHref: lastChatHref,
       }}
     >
       <div className={`${chatStyles.chatArea} ${styles.agentsArea}`}>
@@ -636,7 +632,7 @@ export default function AgentsClient({
         <Collapsible title="Secrets">
           {secretList?.length === 0 && (
             <p className={styles.secretsEmpty}>
-              No secrets yet. Add them on the <Link href="/account">account page</Link>, such as a login, and choose
+              No secrets yet. Add them on the <Link href="/secrets">secrets page</Link>, such as a login, and choose
               here which ones this agent may fill into web pages.
             </p>
           )}

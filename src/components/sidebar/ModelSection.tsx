@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import styles from "./Sidebar.module.css";
 import ModelPicker, { type PickerItem } from "./ModelPicker";
+import { BrainIcon, CloudIcon, RobotIcon, ServerIcon } from "@/components/icons";
 import { useAgentList, useAgentStatuses, useProviderModels, useProviderSettings } from "@/hooks/useModelCatalog";
 import { DEFAULT_MODELS, isKeyProvider, isProviderReady, PROVIDER_LABELS, PROVIDERS } from "@/lib/providers";
 import {
@@ -40,6 +41,7 @@ export default function ModelSection({
   const { statuses, refresh: refreshStatuses } = useAgentStatuses();
   const { models, loading, error } = useProviderModels(current.kind === "agent" ? null : current.kind);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [kindOpen, setKindOpen] = useState(false);
 
   // A provider that was down may be back by the time the user opens the list
   useEffect(() => {
@@ -47,12 +49,18 @@ export default function ModelSection({
   }, [pickerOpen, isAgent, refreshStatuses]);
 
   function unavailableReason(kind: SelectionKind): string | null {
-    if (kind === "agent") return agents.length > 0 ? null : "none yet";
+    if (kind === "agent") return agents.length > 0 ? null : "None yet";
     // Until the settings have loaded, every provider is offered.
-    return !settings || isProviderReady(settings, kind) ? null : "no API key";
+    return !settings || isProviderReady(settings, kind) ? null : "No API key";
   }
 
+  const kinds: PickerItem[] = KINDS.map((kind) => {
+    const reason = kind === current.kind ? null : unavailableReason(kind);
+    return { value: kind, label: KIND_LABELS[kind], detail: reason ?? undefined, disabled: !!reason };
+  });
+
   function changeKind(kind: SelectionKind) {
+    if (kind === current.kind) return;
     lastUsed.set(current.kind, current.value);
     const firstAgent = agents.find((a) => !statuses[a.id]?.unavailable) ?? agents[0];
     const next = lastUsed.get(kind) ?? (kind === "agent" ? firstAgent?.id : DEFAULT_MODELS[kind]);
@@ -90,27 +98,26 @@ export default function ModelSection({
   // A conversation can reopen with an agent that cannot be used now
   const currentProblem = isAgent ? statuses[current.value]?.unavailable : null;
 
+  // The user's own server, an outside provider, or the agents
+  const KindIcon = isAgent ? RobotIcon : current.kind === "ollama" ? ServerIcon : CloudIcon;
+
   return (
     <div className={styles.modelBlock}>
-      <p className={styles.sidebarTitle}>Model</p>
-      <select
-        aria-label="Provider"
-        className={styles.modelSelect}
-        value={current.kind}
-        onChange={(e) => changeKind(e.target.value as SelectionKind)}
-        disabled={disabled}
-      >
-        {KINDS.map((kind) => {
-          const reason = kind === current.kind ? null : unavailableReason(kind);
-          return (
-            <option key={kind} value={kind} disabled={!!reason}>
-              {KIND_LABELS[kind]}
-              {reason ? ` (${reason})` : ""}
-            </option>
-          );
-        })}
-      </select>
       <ModelPicker
+        icon={<KindIcon className={styles.rowIcon} />}
+        triggerClassName={styles.rowSelect}
+        label="Provider"
+        items={kinds}
+        value={current.kind}
+        valueLabel={KIND_LABELS[current.kind]}
+        open={kindOpen}
+        onOpenChange={setKindOpen}
+        onPick={(picked) => changeKind(picked as SelectionKind)}
+        disabled={disabled}
+      />
+      <ModelPicker
+        icon={<BrainIcon className={styles.rowIcon} />}
+        triggerClassName={styles.rowSelect}
         label={isAgent ? "Agent" : "Model"}
         items={items}
         value={current.value}
