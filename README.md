@@ -73,7 +73,7 @@ Settings are in `.env`, which setup creates from `.env.example` with its secrets
 
 ### Model providers
 
-Each user connects their own providers on the **Account** page (click your email at the top of the sidebar):
+Each user connects their own providers on the **Account** page:
 
 - **Ollama**: the address of an Ollama server, e.g. `192.168.1.20`. Without one, the `OLLAMA_URL` default is used.
 - **OpenAI** and **OpenRouter**: an API key. The provider's models become available once a key is saved.
