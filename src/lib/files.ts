@@ -56,6 +56,9 @@ const TEXT_TYPES: Record<string, string> = {
   svg: "image/svg+xml",
 };
 
+/** True for a PDF, which the browser shows with its own viewer. */
+export const isPdf = (mimeType: string): boolean => mimeType === "application/pdf";
+
 /** "Report.Final.PDF" -> "pdf"; a name without a dot is its own extension ("Dockerfile" -> "dockerfile"). */
 export function extensionOf(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? name;
@@ -70,6 +73,20 @@ export function fileKind(name: string): FileKind | null {
   if (ext in DOCUMENT_TYPES) return "document";
   if (TEXT_EXTENSIONS.includes(ext)) return "text";
   return null;
+}
+
+/**
+ * How the user can edit a file of the sandbox in the panel: "text" in a code
+ * editor, "table" (CSV, TSV) and "sheet" (Excel) in a grid of cells. null
+ * when it cannot be edited there.
+ */
+export type EditMode = "text" | "table" | "sheet";
+
+export function editModeOf(name: string): EditMode | null {
+  const ext = extensionOf(name);
+  if (ext === "xlsx") return "sheet";
+  if (ext === "csv" || ext === "tsv") return "table";
+  return fileKind(name) === "text" ? "text" : null;
 }
 
 /** The type to store and serve a file as. Browsers do not agree on these, so it goes by the extension. */

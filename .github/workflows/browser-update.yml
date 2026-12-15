@@ -1,5 +1,5 @@
 # Keeps the browser container's Chromium, nodriver and uBlock Origin Lite up to
-# date, together, every week (see tools/browser-nd and scrap/browser_plan.md):
+# date, together, every week (see tools/browser-nd):
 # builds a candidate image with the newest versions, runs the site list and
 # the fingerprint checks against it and against the running image, and
 # commits the new versions to main when no URL does worse. The deploy

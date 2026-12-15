@@ -75,17 +75,18 @@ function chatCompletionsParams(provider: KeyProviderId, settings: AgentSettings)
 }
 
 /**
- * An agent's stored options as request parameters for the API it runs on. Only
- * what the model takes, as far as that is known, is sent.
+ * An agent's stored options as request parameters for the API it runs on:
+ * the Responses API when `onResponses`, else Chat Completions. Only what the
+ * model takes, as far as that is known, is sent.
  */
 export function apiRequestParams(
   provider: KeyProviderId,
   settings: unknown,
-  info: Pick<ModelInfo, "options" | "reasoning" | "reasons"> | null
+  info: Pick<ModelInfo, "options" | "reasoning" | "reasons"> | null,
+  onResponses: boolean = usesResponsesApi(provider, info)
 ): Record<string, unknown> {
   const valid = validateAgentSettings(provider, settings);
   if (!valid.ok) return {};
-  const onResponses = usesResponsesApi(provider, info);
   const taken = Object.entries(valid.value).filter(([key, value]) => {
     if (info?.options && !info.options.includes(key)) return false;
     if (key === "reasoning" && info?.reasoning && !info.reasoning.includes(String(value))) return false;

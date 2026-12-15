@@ -339,7 +339,7 @@ export async function makeCheckpoint({
   // The view after it: the head, the summary, and the steps that stay
   const head = view.slice(0, first);
   const tail = withSummary(view.slice(cut), summaryText({ summary, ...meta }));
-  if (budget) meta.fill = { used: budget.tokens([...head, ...tail]), full: budget.start };
+  if (budget) meta.fill = { used: budget.tokens([...head, ...tail]), full: budget.window };
   const stored = await store(summary, meta);
   if (!stored) return null;
   // The working memory went with the summary: the copies in the steps that stay are older, or the same

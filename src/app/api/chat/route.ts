@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/server/auth/session";
 import { sendMessage } from "@/server/chat/send";
+import { isEffortValue } from "@/lib/effort";
 import { MAX_FILES_PER_MESSAGE } from "@/lib/files";
 
 export const runtime = "nodejs";
 
 // POST /api/chat
-// body: { message: string, model?: string, agentId?: string, conversationId?: string, requestId?: string, uploads?: string[], retry?: boolean }
+// body: { message: string, model?: string, agentId?: string, conversationId?: string, requestId?: string, uploads?: string[], retry?: boolean,
+//         effort?: boolean | string | null }
 // Sends the user's message to a conversation (a new one without
 // `conversationId`). The reply runs on the server as a job, apart from this
 // request (see server/chat/jobs.ts), and the chat follows it over /api/live.
@@ -23,6 +25,10 @@ export const runtime = "nodejs";
 // `uploads` are the ids of the message's files: drafts, which were checked and
 // stored when the user attached them (POST /api/uploads). Only agents take
 // files (see attachAccept in server/tools/policy.ts).
+// `effort` sets the chat's effort (see lib/effort.ts) from this message on,
+// when the model takes the value: null takes it back to the model's default,
+// and without it the chat's effort stays as it is, or is what the user last
+// set, where the model takes the same values.
 // Responds with { conversationId } and { job } (a reply started), { queued }
 // (the message waits) or { delivered: true } (a retry of a send that arrived).
 
@@ -62,6 +68,7 @@ export async function POST(req: NextRequest) {
     uploads,
     requestId: typeof body.requestId === "string" && REQUEST_ID.test(body.requestId) ? body.requestId : null,
     retry: body.retry === true,
+    ...("effort" in body ? { effort: body.effort === null ? null : isEffortValue(body.effort) ? body.effort : undefined } : {}),
   });
   if ("error" in outcome) return new Response(outcome.error, { status: outcome.status });
   return NextResponse.json(outcome);

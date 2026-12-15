@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import { OPENROUTER_URL } from "@/server/config";
 import { getApiConfig, getOllamaUrl, type ApiConfig } from "@/server/providers";
 import { OPTION_KEYS, type AgentSettings } from "@/lib/agentSettings";
+import { isEffortValue, toEffortChoices, type EffortChoices } from "@/lib/effort";
 import type { KeyProviderId, ProviderId } from "@/lib/providers";
 
 // Fail fast when a provider is unreachable, so the model picker can show an error.
@@ -42,6 +43,8 @@ export type OllamaModelInfo = {
   capabilities: string[] | null;
   /** The longest context the model was trained for, in tokens; null when Ollama does not say. */
   contextLength: number | null;
+  /** What its thinking can be set to (the chat's effort, see lib/effort.ts); null when it cannot think. */
+  effort: EffortChoices | null;
 };
 
 // Kept for a while, since every chat with an agent asks
@@ -65,18 +68,30 @@ export async function getOllamaModelInfo(baseUrl: string, model: string): Promis
       signal: AbortSignal.timeout(INFO_TIMEOUT_MS),
     });
     if (!res.ok) return null;
-    const raw = (await res.json().catch(() => ({}))) as { capabilities?: unknown; model_info?: unknown };
+    const raw = (await res.json().catch(() => ({}))) as { capabilities?: unknown; model_info?: unknown; thinking?: unknown };
+    const capabilities = Array.isArray(raw.capabilities) ? raw.capabilities.filter((c): c is string => typeof c === "string") : null;
     const info: OllamaModelInfo = {
-      capabilities: Array.isArray(raw.capabilities)
-        ? raw.capabilities.filter((c): c is string => typeof c === "string")
-        : null,
+      capabilities,
       contextLength: contextLengthOf(raw.model_info),
+      effort: ollamaEffort(raw.thinking, capabilities),
     };
     infoCache.set(key, { at: Date.now(), info });
     return info;
   } catch {
     return null;
   }
+}
+
+// What a model's `think` takes, as /api/show reports it: `values` holds true and false for a model
+// that thinks or not, or the names of its levels, and `default` what it does when none is sent.
+// Only false means it cannot think. Without the field, a model that lists "thinking" among its
+// capabilities thinks unless told not to.
+function ollamaEffort(thinking: unknown, capabilities: string[] | null): EffortChoices | null {
+  const reported = thinking as { values?: unknown; default?: unknown } | null | undefined;
+  if (reported && typeof reported === "object" && Array.isArray(reported.values)) {
+    return toEffortChoices(reported.values.filter(isEffortValue), isEffortValue(reported.default) ? reported.default : null);
+  }
+  return capabilities?.includes("thinking") ? toEffortChoices([false, true], true) : null;
 }
 
 // model_info names the field after the model's architecture, such as "qwen35.context_length"
@@ -147,6 +162,8 @@ export type ModelInfo = {
   reasons: boolean | null;
   /** Its own values for its options, as far as they are known. */
   defaults: AgentSettings;
+  /** What the chat's effort can be set to (see lib/effort.ts); null when it has no such setting. */
+  effort: EffortChoices | null;
 };
 
 const UNKNOWN_MODEL: ModelInfo = {
@@ -157,6 +174,7 @@ const UNKNOWN_MODEL: ModelInfo = {
   reasoning: null,
   reasons: null,
   defaults: {},
+  effort: null,
 };
 
 // The options OpenAI's Responses API has: it has no seed, stop or penalties.
@@ -227,6 +245,10 @@ function reasoningDefault(model: CatalogModel, choices: string[] | null): string
   return effort ?? (enabled && choices.includes("on") ? "on" : undefined);
 }
 
+// The reasoning option's choices as the chat's effort choices: its levels, or on and off
+const apiEffort = (reasoning: string[] | null, preset: string | undefined): EffortChoices | null =>
+  reasoning ? toEffortChoices(reasoning, preset ?? null) : null;
+
 function toModelInfo(model: CatalogModel): ModelInfo {
   if (!Array.isArray(model.supported_parameters)) return UNKNOWN_MODEL;
   const parameters = model.supported_parameters;
@@ -249,6 +271,7 @@ function toModelInfo(model: CatalogModel): ModelInfo {
     reasoning,
     reasons: !!model.reasoning || parameters.includes("reasoning") || parameters.includes("reasoning_effort"),
     defaults,
+    effort: apiEffort(reasoning, defaultReasoning),
   };
 }
 
@@ -319,7 +342,7 @@ function openAIModelInfo(models: Map<string, ModelInfo>, model: string): ModelIn
     if (key === "reasoning" && !levelsOnly) return false;
     return !usesResponsesApi("openai", info) || RESPONSES_OPTIONS.includes(key);
   });
-  return { ...info, options: options ?? null, reasoning: levelsOnly };
+  return { ...info, options: options ?? null, reasoning: levelsOnly, effort: apiEffort(levelsOnly, info.defaults.reasoning as string | undefined) };
 }
 
 /** What is known about `model` on `provider`. Never throws: what cannot be found out is reported as unknown. */

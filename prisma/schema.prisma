@@ -14,6 +14,7 @@ model User {
   email            String            @unique
   passwordHash     String
   recoveryCodeHash String?
+  effort           Json?             // the effort the user last set (see lib/effort.ts): what a new chat starts with, where its model takes the same values
   createdAt        DateTime          @default(now())
   sessions         Session[]
   conversations    Conversation[]
@@ -53,6 +54,7 @@ model Conversation {
   model     String?
   pinnedAt  DateTime? // set while the conversation is pinned to the top of the list
   cost      Float?    // what its replies cost at OpenAI and OpenRouter, in US dollars; null while none came from them
+  effort    Json?     // the effort the user set for it (see lib/effort.ts): the value, and the values it was picked from; null while its model uses its own default
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   messages  Message[]
@@ -120,8 +122,9 @@ model MessageAttachment {
   parent    MessageAttachment?  @relation("Derived", fields: [parentId], references: [id], onDelete: Cascade)
   derived   MessageAttachment[] @relation("Derived")
   // Where the file came from when not from the message itself: "code" (a run made or changed it,
-  // or it was edited from such a file) or "internet" (web_fetch). Both are untrusted. null: the
-  // user attached it (user message) or a file tool made it (tool step)
+  // or it was edited from such a file) or "internet" (web_fetch), both untrusted, or "user" (the
+  // user edited it in the sandbox panel). null: the user attached it (user message) or a file
+  // tool made it (tool step)
   origin    String?
   // A deletion: the run of this tool step deleted the file `name`. Holds no data
   deleted   Boolean  @default(false)

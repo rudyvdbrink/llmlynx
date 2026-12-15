@@ -24,11 +24,14 @@ import { makeCheckpoint, SummaryFailed } from "./checkpoint";
 import type { ContextConfig } from "./context";
 import { commandSkills } from "@/server/skills";
 import {
+  conversationEffort,
+  preferredEffort,
   createAssistantReply,
   messageFiles,
   resolveConversation,
   saveCheckpointStep,
   saveCommandSkills,
+  saveEffort,
   saveMemory,
   saveUserMessage,
 } from "./conversation";
@@ -50,6 +53,7 @@ import {
   type Queued,
 } from "./queue";
 import { askModel, chatSetup, chatView, chatWindow, resolveTarget, type ChatSetup, type Target } from "./target";
+import type { EffortValue } from "@/lib/effort";
 
 /** Why a send or a compaction was refused, with its HTTP status. */
 export type Refusal = { error: string; status: number };
@@ -189,7 +193,7 @@ async function startReply({
           setup.apiConfig!,
           reply
         )
-      : streamOllamaChat({ ...toolRun, baseUrl: setup.baseUrl, model, view, context, options: setup.ollamaParams }, reply);
+      : streamOllamaChat({ ...toolRun, baseUrl: setup.baseUrl, model, view, context, options: setup.ollamaParams, think: setup.effort?.value }, reply);
   };
 
   return startJob({
@@ -254,6 +258,10 @@ export type SendOutcome =
  * conversation's last user message is sent again (see saveUserMessage),
  * unless `retry` says it is the same send again, made because the answer to
  * the first did not arrive: then it is `delivered` and nothing happens.
+ * `effort` sets the chat's effort (see lib/effort.ts) from this message on.
+ * Without one, the conversation keeps its own; one that has none starts from
+ * what the user last set (see preferredEffort). Both only where the model takes
+ * the same values as the one they were set for, else it gets its default.
  */
 export async function sendMessage({
   userId,
@@ -264,6 +272,7 @@ export async function sendMessage({
   uploads,
   requestId,
   retry = false,
+  effort,
 }: {
   userId: string;
   conversationId?: string;
@@ -273,16 +282,21 @@ export async function sendMessage({
   uploads: string[];
   requestId: string | null;
   retry?: boolean;
+  effort?: EffortValue | null;
 }): Promise<SendOutcome | Refusal> {
   const target = await resolveTarget(userId, model, agentId);
   if (!target) return { error: "Agent not found", status: 404 };
   if (!target.model) return { error: "No model selected", status: 400 };
   if (uploads.length && !target.agent) return { error: "Only agents take files.", status: 400 };
-  const setup = await chatSetup(userId, target);
+  const kept = given ? await conversationEffort(userId, given) : null;
+  const setup = await chatSetup(userId, target, { set: effort, kept: [kept, await preferredEffort(userId)] });
   if ("error" in setup) return setup;
 
   const conversationId = await resolveConversation(userId, given, target.modelKey);
   if (!conversationId) return { error: "Conversation not found", status: 404 };
+  // The conversation keeps the effort it got; its own stays when that is only not known, or not for this model
+  const changed = setup.effort ? JSON.stringify(setup.effort) !== JSON.stringify(kept) : effort === null && !!kept;
+  if (changed) await saveEffort(conversationId, setup.effort);
 
   return inTurn(userId, async (): Promise<SendOutcome | Refusal> => {
     const running = runningJob(conversationId);
@@ -356,7 +370,7 @@ async function sendNext(userId: string, conversationId: string): Promise<boolean
   if (!target) return hold("The agent no longer exists.");
   if (!target.model) return hold("No model selected");
   if (next.files.length && !target.agent) return hold("Only agents take files.");
-  const setup = await chatSetup(userId, target);
+  const setup = await chatSetup(userId, target, { kept: [await conversationEffort(userId, conversationId), await preferredEffort(userId)] });
   if ("error" in setup) return hold(setup.error);
 
   // Out of the queue before the reply starts, so that no chat shows it twice

@@ -120,7 +120,7 @@ describe("another error in Ollama's stream", () => {
 
 /** Runs a chat on a stand-in Ollama that answers at once. Returns the lines the client got, and what Ollama was sent. */
 async function plainChat(request: Partial<OllamaChatRequest> & { view: ViewMessage[] }, running: object[] = [{ name: "test:latest" }]) {
-  const requests: { messages: OllamaMessage[]; options?: unknown }[] = [];
+  const requests: { messages: OllamaMessage[]; options?: unknown; think?: unknown }[] = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/api/ps")) return Response.json({ models: running });
     requests.push(JSON.parse(String(init?.body)));
@@ -156,18 +156,31 @@ describe("the conversation Ollama gets", () => {
   });
 });
 
+describe("the chat's effort", () => {
+  const view: ViewMessage[] = [{ role: "user", content: "Hello" }];
+
+  it("goes to Ollama as `think`: a level, or whether the model thinks at all", async () => {
+    expect((await plainChat({ view: [...view], think: "high" })).requests[0].think).toBe("high");
+    expect((await plainChat({ view: [...view], think: false })).requests[0].think).toBe(false);
+  });
+
+  it("is left to the model when none is set", async () => {
+    expect("think" in (await plainChat({ view: [...view] })).requests[0]).toBe(false);
+  });
+});
+
 describe("how full the context window is", () => {
   const view: ViewMessage[] = [{ role: "user", content: "Hello" }];
   const config = { conversationId: "none", tools: [], security: null };
 
   it("is told after each request, by what Ollama says the request took, in the agent's window", async () => {
     const { lines } = await plainChat({ view: [...view], context: { ...config, window: 8_000 } });
-    expect(lines.filter((line) => line.context)).toEqual([{ context: { used: 1_200, full: 5_600 } }]);
+    expect(lines.filter((line) => line.context)).toEqual([{ context: { used: 1_200, full: 8_000 } }]);
   });
 
   it("goes by the window Ollama loaded the model with in a plain chat", async () => {
     const { lines } = await plainChat({ view: [...view], context: { ...config, window: null } }, [{ name: "test:latest", context_length: 4_096 }]);
-    expect(lines.filter((line) => line.context)).toEqual([{ context: { used: 1_200, full: 2_867 } }]);
+    expect(lines.filter((line) => line.context)).toEqual([{ context: { used: 1_200, full: 4_096 } }]);
   });
 
   it("is not told when the window is not known: an older Ollama does not say it", async () => {

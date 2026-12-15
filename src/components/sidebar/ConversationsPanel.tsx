@@ -31,11 +31,11 @@ export default function ConversationsPanel({
   onDeleteConversation?: (id: string) => Promise<void> | void;
 }) {
   const { conversations, hasOlder, loading, query, setQuery, loadOlder, setPinned } = conversationList;
-  // Pinned conversations come first from the API and get their own group.
-  const groups = useMemo(() => {
+  // Pinned conversations come first from the API and get their own group, marked with a pin and a line
+  const groups = useMemo((): { label: string; items: typeof conversations; pinned?: boolean }[] => {
     const pinned = conversations.filter((c) => c.pinnedAt);
     const rest = groupByDate(conversations.filter((c) => !c.pinnedAt));
-    return pinned.length > 0 ? [{ label: "Pinned", items: pinned }, ...rest] : rest;
+    return pinned.length > 0 ? [{ label: "Pinned", items: pinned, pinned: true }, ...rest] : rest;
   }, [conversations]);
   const listRef = useRef<HTMLDivElement | null>(null);
   const [overflowIds, setOverflowIds] = useState<Set<string>>(new Set());
@@ -197,8 +197,11 @@ export default function ConversationsPanel({
       <div ref={listRef}>
         {groups.map((group) => (
           <section key={group.label} className={styles.conversationGroup}>
-            <p className={styles.groupLabel}>{group.label}</p>
-            <ul className={styles.conversationList} aria-label={group.label}>
+            <p className={styles.groupLabel}>
+              {group.pinned && <PinIcon size={12} className={styles.pinnedIcon} />}
+              {group.label}
+            </p>
+            <ul className={`${styles.conversationList} ${group.pinned ? styles.pinnedList : ""}`} aria-label={group.label}>
               {group.items.map((c) => {
                 const isActive = c.id === activeConversationId;
                 const fade = overflowIds.has(c.id);

@@ -183,8 +183,8 @@ export function contextWindowHint(tools: AgentToolName[], numCtx: number): strin
 }
 
 /**
- * The tools whose first call shows the sandbox panel's chevron: those that start the chat's sandbox, those that
- * write code files, which show no card to open the panel with, and update_notes for the notes tab.
+ * The tools whose first call shows the sandbox button (see lib/sandboxContent.ts): those that start the chat's
+ * sandbox, those that write code files, which show no card to open the panel with, and update_notes for the notes tab.
  */
 export const SANDBOX_TOOL_NAMES: ToolName[] = [
   "run_code",

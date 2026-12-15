@@ -203,7 +203,7 @@ export function contextFill(rows: Pick<Row, "id" | "position" | "role" | "conten
     const usage = row.role === "assistant" ? (row.metadata as { usage?: { input?: unknown; output?: unknown; window?: unknown } } | null)?.usage : null;
     if (usage && typeof usage.input === "number" && typeof usage.window === "number" && usage.window > 0) {
       const output = typeof usage.output === "number" ? usage.output : 0;
-      return { used: usage.input + output, full: Math.floor(Math.min(usage.window, MAX_COUNTED_WINDOW) * 0.7) };
+      return { used: usage.input + output, full: Math.min(usage.window, MAX_COUNTED_WINDOW) };
     }
   }
   return null;

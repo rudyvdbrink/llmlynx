@@ -1,19 +1,40 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import hljs from "highlight.js/lib/common";
 import chatStyles from "../../Chat.module.css";
 import styles from "./Sandbox.module.css";
 import MarkdownMessage from "../MarkdownMessage";
 import { HtmlFrame } from "../FileCards";
 import { DownloadIcon } from "@/components/icons";
-import { parseDelimited } from "@/lib/delimited";
-import { baseName, extensionOf, fileKind, formatSize, isHtml, isInlineImage, isSvg, typeLabel } from "@/lib/files";
+import { delimiterOf, parseDelimited } from "@/lib/delimited";
+import { baseName, extensionOf, fileKind, formatSize, isHtml, isInlineImage, isPdf, isSvg, typeLabel } from "@/lib/files";
 
 // How much text one part of a long file is, and the most rows a table shows
 const PART_CHARS = 200_000;
 const MAX_ROWS = 1000;
 const PDF_PAGES_AT_ONCE = 3;
+
+// How far below the visible end of a preview its next part starts to load
+const LOAD_AHEAD_PX = 800;
+// How long after a part that could not be loaded it is tried again
+const RETRY_MS = 5_000;
+
+// A phone's screen, as Sandbox.module.css has it
+const PHONE = "(max-width: 760px)";
+
+/** Whether the screen is a phone's, as that changes. */
+function usePhone(): boolean {
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia(PHONE);
+    const update = () => setPhone(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return phone;
+}
 
 const LANGUAGES: Record<string, string> = {
   py: "python", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript", ts: "typescript",
@@ -23,6 +44,9 @@ const LANGUAGES: Record<string, string> = {
   cc: "cpp", cs: "csharp", rb: "ruby", php: "php", swift: "swift", r: "r", lua: "lua", pl: "perl", md: "markdown",
   dockerfile: "dockerfile", makefile: "makefile", ps1: "powershell", diff: "diff",
 };
+
+/** The highlight.js language of a file, by its extension; undefined when it has none. */
+export const languageOf = (name: string): string | undefined => LANGUAGES[extensionOf(name)];
 
 type TextPart = { id: string; text: string; total: number; pages?: number; error?: string };
 
@@ -38,10 +62,22 @@ async function fetchText(id: string, start: number): Promise<TextPart> {
   }
 }
 
+/** A file's whole text, for the editor: all of its parts, one after the other. */
+export async function fetchWholeText(id: string): Promise<{ text: string } | { error: string }> {
+  let text = "";
+  for (;;) {
+    const part = await fetchText(id, text.length);
+    if (part.error) return { error: part.error };
+    text += part.text;
+    if (!part.text || text.length >= part.total) return { text };
+  }
+}
+
 /** A file's text, a part at a time: `more` loads the next part. */
 function useText(id: string) {
   const [state, setState] = useState<TextPart | null>(null);
   const [loading, setLoading] = useState(false);
+  const busy = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,27 +89,61 @@ function useText(id: string) {
 
   const current = state?.id === id ? state : null;
   async function loadMore(from: TextPart) {
+    if (busy.current) return;
+    busy.current = true;
     setLoading(true);
     const part = await fetchText(id, from.text.length);
     setState((prev) => (prev?.id === id && !part.error ? { ...part, text: prev.text + part.text } : prev));
+    // The end of the preview asks for the part again as soon as this is over
+    if (part.error) await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+    busy.current = false;
     setLoading(false);
   }
   const more = current && current.text.length < current.total ? () => loadMore(current) : null;
   return { text: current, loading, more };
 }
 
-function MoreButton({ onClick, loading, left }: { onClick: () => void; loading: boolean; left: number }) {
+/** The element whose scrolling shows `el`, or null for the page. */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let node = el.parentElement; node; node = node.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(node).overflowY)) return node;
+  }
+  return null;
+}
+
+/**
+ * The end of a long preview: when it scrolls into view, or near it, the next
+ * part loads (`onMore`), without a click. `busy` while a part loads;
+ * `progress` changes with each part, so that the end is looked at again,
+ * in case it is still in view.
+ */
+function LoadMore({ onMore, busy, progress }: { onMore: () => void; busy: boolean; progress: number }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const more = useRef(onMore);
+  useEffect(() => {
+    more.current = onMore;
+  });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || busy) return;
+    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && more.current(), {
+      root: scrollParent(el),
+      rootMargin: `0px 0px ${LOAD_AHEAD_PX}px 0px`,
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [busy, progress]);
   return (
-    <button type="button" className={styles.moreButton} onClick={onClick} disabled={loading}>
-      {loading ? "Loading…" : `Load more (${left.toLocaleString()} characters left)`}
-    </button>
+    <div ref={ref} className={styles.loadMore}>
+      {busy ? "Loading…" : ""}
+    </div>
   );
 }
 
 /** Text and code with line numbers and syntax colours; long lines scroll sideways. */
 function CodeView({ id, name }: { id: string; name: string }) {
   const { text, loading, more } = useText(id);
-  const language = LANGUAGES[extensionOf(name)];
+  const language = languageOf(name);
   const content = text?.text ?? "";
   const html = useMemo(() => {
     if (!content) return "";
@@ -99,7 +169,7 @@ function CodeView({ id, name }: { id: string; name: string }) {
           <pre className={`${styles.codeText} hljs`} dangerouslySetInnerHTML={{ __html: html || " " }} />
         )}
       </div>
-      {more && <MoreButton onClick={more} loading={loading} left={text.total - text.text.length} />}
+      {more && <LoadMore onMore={more} busy={loading} progress={text.text.length} />}
     </div>
   );
 }
@@ -112,7 +182,7 @@ function PlainView({ id }: { id: string }) {
   return (
     <div className={styles.scroll}>
       <pre className={styles.plain}>{text.text || "(No text.)"}</pre>
-      {more && <MoreButton onClick={more} loading={loading} left={text.total - text.text.length} />}
+      {more && <LoadMore onMore={more} busy={loading} progress={text.text.length} />}
     </div>
   );
 }
@@ -126,7 +196,7 @@ function MarkdownView({ id }: { id: string }) {
       <div className={`${chatStyles.bubble} ${styles.markdown}`}>
         <MarkdownMessage content={text.text} />
       </div>
-      {more && <MoreButton onClick={more} loading={loading} left={text.total - text.text.length} />}
+      {more && <LoadMore onMore={more} busy={loading} progress={text.text.length} />}
     </div>
   );
 }
@@ -159,10 +229,10 @@ function Table({ rows, more }: { rows: (string | number | boolean | null)[][]; m
   );
 }
 
-function CsvView({ id, delimiter }: { id: string; delimiter: string }) {
+function CsvView({ id, name }: { id: string; name: string }) {
   const { text } = useText(id);
   const content = text?.text ?? "";
-  const table = useMemo(() => (content ? parseDelimited(content, delimiter, MAX_ROWS) : null), [content, delimiter]);
+  const table = useMemo(() => (content ? parseDelimited(content, delimiterOf(name, content), MAX_ROWS) : null), [content, name]);
   if (!text) return <p className={styles.note}>Loading…</p>;
   if (text.error) return <p className={styles.note}>{text.error}</p>;
   return <Table rows={table?.rows ?? []} more={!!table?.more || text.text.length < text.total} />;
@@ -217,10 +287,18 @@ function SheetsView({ id }: { id: string }) {
   );
 }
 
-/** A PDF's pages as images, a few at a time, made by the files server's PDF renderer. */
-function PdfView({ id }: { id: string }) {
+/**
+ * A PDF: shown full size (`full`), in the browser's own viewer, where its text
+ * can be selected and searched; in the panel, and on a phone (whose browser
+ * shows one page only in a frame), its pages as images, made by the files
+ * server's PDF renderer: a few at first, and more as the preview scrolls near
+ * its end.
+ */
+function PdfView({ id, name, full }: { id: string; name: string; full: boolean }) {
+  const phone = usePhone();
   const { text } = useText(id);
   const [shown, setShown] = useState(PDF_PAGES_AT_ONCE);
+  if (full && !phone) return <iframe className={styles.frame} src={`/api/attachments/${id}`} referrerPolicy="no-referrer" title={baseName(name)} />;
   if (!text) return <p className={styles.note}>Loading…</p>;
   const pages = text.pages ?? 1;
   return (
@@ -230,9 +308,7 @@ function PdfView({ id }: { id: string }) {
         <img key={i} className={styles.pdfPage} src={`/api/attachments/${id}/page?n=${i + 1}`} alt={`Page ${i + 1}`} loading="lazy" />
       ))}
       {shown < pages && (
-        <button type="button" className={styles.moreButton} onClick={() => setShown((n) => n + PDF_PAGES_AT_ONCE)}>
-          Show more pages ({pages - shown} left)
-        </button>
+        <LoadMore onMore={() => setShown((n) => Math.min(pages, n + PDF_PAGES_AT_ONCE))} busy={false} progress={shown} />
       )}
     </div>
   );
@@ -259,9 +335,22 @@ function HtmlView({ id, name }: { id: string; name: string }) {
  * A preview of a version of a file, by its type: text and code with line
  * numbers and colours, markdown rendered, CSV and Excel as tables, images and
  * SVG as images, HTML in a sandboxed frame (with its source), PDF pages as
- * images, Word and PowerPoint as their text; anything else as what it is.
+ * images (or, shown `full` size, in the browser's own viewer), Word and
+ * PowerPoint as their text; anything else as what it is.
  */
-export default function FilePreview({ id, name, mimeType, size }: { id: string; name: string; mimeType: string; size: number }) {
+export default function FilePreview({
+  id,
+  name,
+  mimeType,
+  size,
+  full = false,
+}: {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  full?: boolean;
+}) {
   const ext = extensionOf(name);
   if (isInlineImage(mimeType) || isSvg(mimeType)) {
     // eslint-disable-next-line @next/next/no-img-element -- an authenticated API image, not a static asset
@@ -269,9 +358,9 @@ export default function FilePreview({ id, name, mimeType, size }: { id: string; 
   }
   if (isHtml(mimeType)) return <HtmlView id={id} name={name} />;
   if (ext === "md" || ext === "markdown") return <MarkdownView id={id} />;
-  if (ext === "csv" || ext === "tsv") return <CsvView id={id} delimiter={ext === "tsv" ? "\t" : ","} />;
+  if (ext === "csv" || ext === "tsv") return <CsvView id={id} name={name} />;
   if (ext === "xlsx" || ext === "xls") return <SheetsView id={id} />;
-  if (ext === "pdf") return <PdfView id={id} />;
+  if (ext === "pdf") return <PdfView id={id} name={name} full={full} />;
   if (ext === "docx" || ext === "pptx") return <PlainView id={id} />;
   if (fileKind(name) === "text") return <CodeView id={id} name={name} />;
   return (
@@ -287,9 +376,9 @@ export default function FilePreview({ id, name, mimeType, size }: { id: string; 
   );
 }
 
-/** Where a preview opens full size, for images, SVG and HTML; null for other files. */
+/** Where a preview opens full size, for images, SVG, PDF and HTML; null for other files. */
 export function fullSizeUrl(id: string, mimeType: string): string | null {
-  if (isInlineImage(mimeType) || isSvg(mimeType)) return `/api/attachments/${id}`;
+  if (isInlineImage(mimeType) || isSvg(mimeType) || isPdf(mimeType)) return `/api/attachments/${id}`;
   return isHtml(mimeType) ? `/view/${id}` : null;
 }
 

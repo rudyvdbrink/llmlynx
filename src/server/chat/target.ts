@@ -13,7 +13,8 @@ import { agentSkills, type AgentSkill } from "@/server/skills";
 import { fileTextBudget } from "@/server/files/history";
 import { toFunctionTools, type ToolDefinition } from "@/server/tools/definitions";
 import { toolGuidance, toolsFor } from "@/server/tools/policy";
-import { ollamaOptions } from "@/lib/agentSettings";
+import { ollamaOptions, REASONING_CHOICES } from "@/lib/agentSettings";
+import { carriedEffort, validEffort, type EffortChoices, type EffortValue, type KeptEffort } from "@/lib/effort";
 import { DEFAULT_MAX_TOOL_CALLS } from "@/lib/agentTools";
 import { PROVIDER_LABELS, type ProviderId } from "@/lib/providers";
 import { normalizeSelection, parseBaseModel, parseSelection, toSelection } from "@/lib/selection";
@@ -73,6 +74,9 @@ export type ChatSetup = {
   apiParams: Record<string, unknown> | undefined;
   ollamaParams: ReturnType<typeof ollamaOptions> | undefined;
   useResponses: boolean;
+  // What the user set the chat's effort to (see lib/effort.ts), when its model takes it, and what else it
+  // takes; null: the model's own default
+  effort: KeptEffort | null;
   // What the tools' text budgets go by: the agent's num_ctx on Ollama, else how long the model's context is
   contextTokens: unknown;
   // The model's context window, for the budget of the conversation (see budget.ts); null for a chat on
@@ -86,8 +90,49 @@ export type ChatSetup = {
   skills: AgentSkill[];
 };
 
-/** The setup of a chat with `target`, or why there cannot be one: the user has no key for its provider. */
-export async function chatSetup(userId: string, target: Target): Promise<ChatSetup | { error: string; status: number }> {
+/**
+ * What the effort of a chat with `target` can be set to, given what is known
+ * about its model (`info`); null when it has no such setting. An agent's own
+ * reasoning option is what its chats use unless the user sets something else.
+ */
+export function effortChoicesOf(target: Pick<Target, "agent">, info: Pick<ModelInfo, "effort"> | null): EffortChoices | null {
+  const choices = info?.effort ?? null;
+  if (!choices || !target.agent) return choices;
+  const own = validEffort(choices, (target.agent.settings as { reasoning?: unknown } | null)?.reasoning);
+  return own === null ? choices : { ...choices, default: own };
+}
+
+// The chat's effort as the reasoning option of OpenAI and OpenRouter (see lib/agentSettings.ts)
+const asReasoning = (effort: EffortValue): string => (effort === true ? "on" : effort === false ? "off" : effort);
+
+// An agent's settings with the chat's effort as their reasoning option; a plain chat's settings are only that
+function withEffort(settings: unknown, effort: EffortValue | null): unknown {
+  if (effort === null) return settings;
+  return { ...(settings && typeof settings === "object" ? settings : {}), reasoning: asReasoning(effort) };
+}
+
+/**
+ * The effort a chat should get (see lib/effort.ts): the one the user `set` for
+ * it, null for the model's default; without one, the first of the `kept` ones
+ * that was set for a model that takes the same values.
+ */
+export type WantedEffort = { set?: EffortValue | null; kept?: (KeptEffort | null)[] };
+
+function wantedEffort(choices: EffortChoices | null, { set, kept = [] }: WantedEffort): EffortValue | null {
+  if (set !== undefined) return validEffort(choices, set);
+  for (const one of kept) {
+    const value = carriedEffort(choices, one);
+    if (value !== null) return value;
+  }
+  return null;
+}
+
+/**
+ * The setup of a chat with `target`, or why there cannot be one: the user has
+ * no key for its provider. `wanted` is the effort it gets, when the model
+ * takes it.
+ */
+export async function chatSetup(userId: string, target: Target, wanted: WantedEffort = {}): Promise<ChatSetup | { error: string; status: number }> {
   const { agent, kind } = target;
   const apiConfig = kind === "ollama" ? null : await getApiConfig(userId, kind);
   if (kind !== "ollama" && !apiConfig) {
@@ -95,8 +140,10 @@ export async function chatSetup(userId: string, target: Target): Promise<ChatSet
   }
 
   // What the model can do decides its tools, the files it takes and, on OpenAI and OpenRouter, which options
-  // it gets. A plain chat on OpenAI or OpenRouter only needs how long the model's context is
-  const modelInfo = agent || kind !== "ollama" ? await getModelInfo(userId, kind, target.model) : null;
+  // it gets. A plain chat on OpenAI or OpenRouter only needs how long the model's context is; one with an
+  // effort set needs what its model takes
+  const setsEffort = wanted.set !== undefined ? wanted.set !== null : !!wanted.kept?.some(Boolean);
+  const modelInfo = agent || kind !== "ollama" || setsEffort ? await getModelInfo(userId, kind, target.model) : null;
   const capabilities = agent ? (modelInfo?.capabilities ?? null) : null;
   const secrets = await chatSecrets(userId, agent?.secrets ?? null);
   const skills = agent ? await agentSkills(userId, agent.skills) : [];
@@ -106,8 +153,18 @@ export async function chatSetup(userId: string, target: Target): Promise<ChatSet
   const maxToolCalls = agent?.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS;
   const systemPrompt =
     target.systemPrompt !== null && tools.length ? `${target.systemPrompt}\n\n${toolGuidance(tools, maxToolCalls, secrets.allowed, skills)}` : target.systemPrompt;
-  const apiParams = agent && kind !== "ollama" ? apiRequestParams(kind, agent.settings, modelInfo) : undefined;
+  const useResponses = !!agent && usesResponsesApi(kind, modelInfo);
+  // The chat's effort: what the user set, when the model takes it. OpenAI and OpenRouter get it as the
+  // reasoning option, which only knows the levels of REASONING_CHOICES
+  const choices = effortChoicesOf(target, modelInfo);
+  const chosen = wantedEffort(choices, wanted);
+  const effort = chosen === null || kind === "ollama" || REASONING_CHOICES.includes(asReasoning(chosen)) ? chosen : null;
+  const apiParams =
+    kind !== "ollama" && (agent || effort !== null) ? apiRequestParams(kind, withEffort(agent?.settings, effort), modelInfo, useResponses) : undefined;
   const ollamaParams = agent && kind === "ollama" ? ollamaOptions(agent.settings) : undefined;
+  // What the model gets besides the conversation, for the record: the options, with the effort as Ollama's `think`
+  const options =
+    kind !== "ollama" ? apiParams : ollamaParams || effort !== null ? { ...(ollamaParams ?? {}), ...(effort !== null ? { think: effort } : {}) } : undefined;
   return {
     target,
     apiConfig,
@@ -120,12 +177,13 @@ export async function chatSetup(userId: string, target: Target): Promise<ChatSet
     systemPrompt,
     apiParams,
     ollamaParams,
-    useResponses: !!agent && usesResponsesApi(kind, modelInfo),
+    useResponses,
+    effort: choices && effort !== null ? { value: effort, values: choices.values } : null,
     contextTokens,
     window: typeof contextTokens === "number" && contextTokens > 0 ? contextTokens : null,
     stored: {
       ...(systemPrompt !== null ? { systemPrompt } : {}),
-      ...(agent ? { options: apiParams ?? ollamaParams } : {}),
+      ...(options !== undefined ? { options } : {}),
       ...(tools.length ? { tools: toFunctionTools(tools) } : {}),
     },
     secrets,
@@ -180,7 +238,7 @@ export async function chatWindow(setup: ChatSetup): Promise<number | null> {
  */
 export function askModel(setup: ChatSetup, view: ViewMessage[], signal: AbortSignal, saveCost: (usd: number) => Promise<void>): Promise<string> {
   const { kind, model } = setup.target;
-  if (kind === "ollama") return askOllama({ baseUrl: setup.baseUrl, model, options: setup.ollamaParams }, view, signal);
+  if (kind === "ollama") return askOllama({ baseUrl: setup.baseUrl, model, options: setup.ollamaParams, think: setup.effort?.value }, view, signal);
   return askApiModel(
     { provider: kind, model, params: setup.apiParams, useResponses: setup.useResponses },
     setup.apiConfig!,

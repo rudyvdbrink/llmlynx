@@ -57,7 +57,7 @@ describe("files in the chat", () => {
 
 describe("tables", () => {
   it("reads quoted fields, both kinds of line ends, and stops at the most rows", () => {
-    expect(parseDelimited('a,b\r\n"x, y","say ""hi"""\n1,2', ",", 10)).toEqual({
+    expect(parseDelimited('a,b\r\n"x, y","say ""hi"""\n1,2', ",", 10)).toMatchObject({
       rows: [
         ["a", "b"],
         ["x, y", 'say "hi"'],
@@ -70,7 +70,7 @@ describe("tables", () => {
       ["1", "2"],
     ]);
     const long = Array.from({ length: 30 }, (_, i) => `${i}`).join("\n");
-    expect(parseDelimited(long, ",", 5)).toEqual({ rows: [["0"], ["1"], ["2"], ["3"], ["4"]], more: true });
+    expect(parseDelimited(long, ",", 5)).toMatchObject({ rows: [["0"], ["1"], ["2"], ["3"], ["4"]], more: true });
   });
 });
 

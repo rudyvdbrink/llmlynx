@@ -3,7 +3,7 @@
 
 import { prisma } from "@/server/db/prisma";
 import { baseName } from "@/lib/files";
-import type { ConversationFile, FileInfo, FileOrigin } from "./store";
+import { originOf, type ConversationFile, type FileInfo } from "./store";
 
 /** A file of one of the user's conversations, with what the previews need; null when it is not theirs. */
 export async function ownFile(id: string, userId: string): Promise<(ConversationFile & { conversationId: string }) | null> {
@@ -22,14 +22,12 @@ export async function ownFile(id: string, userId: string): Promise<(Conversation
     },
   });
   if (!row) return null;
-  const origin: FileOrigin =
-    row.origin === "code" || row.origin === "internet" ? row.origin : row.message.role === "user" ? "user" : "model";
   return {
     id: row.id,
     name: row.name ?? "file",
     mimeType: row.mimeType,
     size: row.size ?? 0,
-    origin,
+    origin: originOf(row),
     text: row.text,
     info: (row.info as FileInfo | null) ?? null,
     createdAt: row.createdAt,
@@ -50,6 +48,12 @@ export function disposition(type: "inline" | "attachment", name: string | null):
  * loads nothing, runs nothing and is in an origin of its own (sandbox).
  */
 export const FILE_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox";
+
+/**
+ * The policy of a PDF the browser shows with its own viewer: framed only by
+ * this site. It is not sandboxed, as browsers do not show a PDF that is.
+ */
+export const PDF_CSP = "frame-ancestors 'self'";
 
 /**
  * The policy of an HTML artifact in its frame: its scripts run, in an origin

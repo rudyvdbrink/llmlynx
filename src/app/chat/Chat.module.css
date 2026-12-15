@@ -1705,24 +1705,12 @@ th .carouselThumb { width: 40px; height: 30px; }
   .imagePlaceholder { animation: none; }
 }
 
-/* ===== The context indicator in the composer (ContextIndicator.tsx): how full
-   the model's context window is. A circle like the attach and send buttons
-   next to it, with their fill and their border, around a ring that fills in
-   the accent colour. An indicator, not a button: it takes no clicks. ===== */
-.contextIndicator {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  background: var(--surface);
-  pointer-events: none;
-  user-select: none;
-}
-.contextIndicator svg { display: block; }
+/* ===== The context ring and the effort pop-over (EffortPopover.tsx): how full
+   the model's context window is, as a ring that fills in the accent colour
+   (ContextIndicator.tsx), in a button like the attach and send buttons next to
+   it. The button opens the pop-over: the share as a percentage, and the chat's
+   effort control when its model has one. ===== */
+.contextRing { display: block; }
 .contextTrack {
   fill: none;
   stroke: color-mix(in srgb, var(--muted) 25%, transparent);
@@ -1732,6 +1720,104 @@ th .carouselThumb { width: 40px; height: 30px; }
   stroke: var(--accent);
   stroke-linecap: round;
   transition: stroke-dasharray 0.3s ease;
+}
+/* The pop-over, over the chat above the composer like the command bubble: the share of the context
+   window, then the effort control when the model has one */
+.effortPanel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 240px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.effortContext {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.effortPercent {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+/* A model that thinks or not: a switch */
+.effortSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.effortSwitch[aria-checked="true"] { color: var(--text); }
+.effortTrack {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(148, 178, 230, 0.18);
+  transition: background 0.15s ease;
+}
+.effortSwitch[aria-checked="true"] .effortTrack { background: var(--accent); }
+.effortKnob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text);
+  transition: left 0.15s ease;
+}
+.effortSwitch[aria-checked="true"] .effortKnob { left: 16px; }
+.effortSwitch:focus-visible { outline: none; }
+.effortSwitch:focus-visible .effortTrack { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }
+/* A model with levels: a slider, a dot under each of its stops, and the name of the level it is at */
+.effortSlider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.effortIcon {
+  flex: none;
+  color: var(--muted);
+}
+.effortRange {
+  flex: 1;
+  min-width: 160px;
+}
+.effortStops {
+  position: relative;
+  height: 4px;
+  /* Under the thumb's centre at each end (the thumb is 14px wide, see Form.module.css) */
+  margin: 0 7px;
+}
+.effortStops span {
+  position: absolute;
+  top: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  transform: translateX(-50%);
+}
+.effortStopCurrent { background: var(--text); }
+.effortLevel {
+  flex: none;
+  min-width: 5em;
+  text-align: right;
+  font-size: 12px;
+  color: var(--text);
 }
 
 /* ===== Checkpoints (CheckpointMarker.tsx): where older steps were summarised

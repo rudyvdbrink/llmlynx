@@ -1,8 +1,7 @@
 // The security layer's entry point, used by runTool (server/tools/run.ts)
 // and by the upload path (server/files/uploads.ts). It guards against two
 // things: text from the internet that tries to instruct the model (prompt
-// injection), and malware. See docs/security.md for what happens on each
-// detection.
+// injection), and malware.
 //
 // After a call of a tool whose result comes from the internet, the result is
 // scanned (scan.ts) before the model gets anything. A file is checked when

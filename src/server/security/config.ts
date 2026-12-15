@@ -1,5 +1,4 @@
-// The security layer's settings, from the environment (see .env.example and
-// docs/security.md).
+// The security layer's settings, from the environment (see .env.example).
 
 import { getToolServer, type ToolServer } from "@/server/tools/config";
 

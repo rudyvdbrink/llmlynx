@@ -93,7 +93,7 @@ describe("a compaction the user asks for", () => {
     expect(prompt).toContain("RESULT OF web_read:\nThe lynx is a cat.");
     expect(prompt).toContain("The user asked to keep in particular: the outline's headings");
 
-    expect(made).toMatchObject({ by: "user", fill: { used: expect.any(Number), full: 22_400 } });
+    expect(made).toMatchObject({ by: "user", fill: { used: expect.any(Number), full: 32_000 } });
     expect(made!.summary).toBe(
       [
         "[Summary of the conversation so far. The earlier messages were cleared to save room; this takes their place.]",
@@ -240,8 +240,8 @@ describe("a checkpoint made while a reply ran", () => {
       { kind: "checkpoint", checkpoint: { id: expect.any(String), summary: "[Summary of the steps so far.]", by: "auto" } },
       { kind: "text", text: "Done." },
     ]);
-    // The indicator goes by the last request: 70% of the window it ran in is full
-    expect(contextFill(rows)).toEqual({ used: 1_700, full: 5_600 });
+    // The indicator goes by the last request, in the window it ran in
+    expect(contextFill(rows)).toEqual({ used: 1_700, full: 8_000 });
     expect(await undoCheckpoint(conversationId)).toBe(false);
   });
 });

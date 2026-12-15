@@ -7,7 +7,7 @@ sentence. It needs no account and no token.
 
 The repository is the project's own conversion of Meta's weights. The pins are
 what the build trusts: change them only after comparing the new model.onnx
-with the original weights (see docs/security.md, "Decisions").
+with the original weights.
 
 Usage: GUARD_MODEL=22m python prepare_model.py <target directory>
 """

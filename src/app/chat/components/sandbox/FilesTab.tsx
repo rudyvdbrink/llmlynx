@@ -3,9 +3,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./Sandbox.module.css";
 import FilePreview, { fullSizeUrl } from "./FilePreview";
+import FileModal, { VersionSelect } from "./FileModal";
 import { TypeIcon } from "../FileCards";
-import { ChevronRightIcon, DownloadIcon, ExternalLinkIcon, FolderIcon, TrashIcon, XIcon } from "@/components/icons";
-import { baseName, formatSize } from "@/lib/files";
+import {
+  ChevronRightIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  FolderIcon,
+  MaximizeIcon,
+  PencilIcon,
+  TrashIcon,
+  XIcon,
+} from "@/components/icons";
+import { baseName, editModeOf, formatSize } from "@/lib/files";
 import { clamp, followDrag } from "@/lib/drag";
 import type { SandboxFile } from "@/lib/sandbox";
 
@@ -41,14 +51,6 @@ function buildTree(files: SandboxFile[]): Folder {
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-/** "14:02" today, "Nov 15, 14:02" before: short enough for the version list. */
-function shortWhen(iso: string): string {
-  const date = new Date(iso);
-  const time = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  if (date.toDateString() === new Date().toDateString()) return time;
-  return `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
-}
 
 function Tree({
   folder,
@@ -120,9 +122,10 @@ function Tree({
  * Folders open and close with a chevron; only the top level is open at
  * first. A click on a file shows its preview below the tree, which then takes
  * the lower 60% of the panel, or what a drag on the divider between them made
- * of it (`split`, the tree's share); with its older versions, a download and a
- * delete. Another click on the file, or the preview's close button, gives the
- * tree the full height again. `reveal` is a version a card in the chat asked
+ * of it (`split`, the tree's share); with its older versions, a download, a
+ * delete, a full screen view (FileModal.tsx), and Edit for a file that can be
+ * edited, which opens that view as the file's editor. Another click on the
+ * file, or the preview's close button, gives the tree the full height again. `reveal` is a version a card in the chat asked
  * to show: its file is selected at that version, with its folders open.
  */
 export default function FilesTab({
@@ -145,6 +148,8 @@ export default function FilesTab({
   const [selected, setSelected] = useState<string | null>(null);
   const [version, setVersion] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // The full screen view of the file `path`: as its editor, or not
+  const [modal, setModal] = useState<{ path: string; editing: boolean } | null>(null);
   const filesRef = useRef<HTMLDivElement | null>(null);
   const treeRef = useRef<HTMLUListElement | null>(null);
 
@@ -178,6 +183,13 @@ export default function FilesTab({
   function select(path: string) {
     setSelected((current) => (current === path ? null : path));
     setVersion(null);
+  }
+
+  function openModal(editing: boolean) {
+    // The version being edited stays shown while the sandbox reloads
+    if (!file || !shown) return;
+    if (editing) setVersion(shown.id);
+    setModal({ path: file.path, editing });
   }
 
   async function remove() {
@@ -242,26 +254,21 @@ export default function FilesTab({
             <span className={styles.previewName} title={file.path}>
               {baseName(file.path)}
             </span>
-            {file.versions.length > 1 && (
-              <select
-                className={styles.versions}
-                aria-label="Version"
-                value={shown.id}
-                onChange={(e) => setVersion(e.target.value)}
-              >
-                {file.versions.map((v, i) => (
-                  <option key={v.id} value={v.id} disabled={v.deleted}>
-                    {i === 0 ? "Newest" : v.deleted ? "Deleted" : `Version ${file.versions.length - i}`} · {shortWhen(v.createdAt)}
-                  </option>
-                ))}
-              </select>
-            )}
+            <VersionSelect file={file} value={shown.id} onChange={setVersion} />
             <span className={styles.previewActions}>
               {full && (
-                <a className={styles.iconButton} href={full} target="_blank" rel="noopener" title="Open full size" aria-label="Open full size">
+                <a className={styles.iconButton} href={full} target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab">
                   <ExternalLinkIcon size={15} />
                 </a>
               )}
+              {editModeOf(file.path) && (
+                <button type="button" className={styles.iconButton} onClick={() => openModal(true)} title="Edit" aria-label="Edit">
+                  <PencilIcon size={15} />
+                </button>
+              )}
+              <button type="button" className={styles.iconButton} onClick={() => openModal(false)} title="Full screen" aria-label="Full screen">
+                <MaximizeIcon size={15} />
+              </button>
               <a
                 className={styles.iconButton}
                 href={`/api/attachments/${shown.id}?download=1`}
@@ -282,6 +289,20 @@ export default function FilesTab({
           <div className={styles.previewBody}>
             <FilePreview key={shown.id} id={shown.id} name={file.path} mimeType={file.mimeType} size={shown.size} />
           </div>
+          {modal?.path === file.path && (
+            <FileModal
+              file={file}
+              version={shown}
+              conversationId={conversationId}
+              editing={modal.editing}
+              onVersion={setVersion}
+              onSaved={(id) => {
+                setVersion(id);
+                onChanged();
+              }}
+              onClose={() => setModal(null)}
+            />
+          )}
         </section>
       )}
     </div>
