@@ -36,6 +36,7 @@ export async function GET(_req: Request, ctx: Ctx) {
       model: true,
       pinnedAt: true,
       cost: true,
+      effort: true,
       createdAt: true,
       updatedAt: true,
       // The user's messages, every step of the replies, tool steps included, and the checkpoints

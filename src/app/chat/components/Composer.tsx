@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styles from "../Chat.module.css";
 import { isNarrowViewport, scrollRoom } from "@/lib/viewport";
 import { PaperclipIcon, XIcon } from "@/components/icons";
@@ -10,7 +10,7 @@ import type { ContextFill } from "@/lib/types";
 import type { Returned, SentFile } from "../hooks/useChat";
 import { composerDrop } from "../hooks/useAutoScroll";
 import { AFTER, completeCommand, editText, plainText, showCommands, toPlain, toShown, typedCommand, type Chip } from "./commandText";
-import ContextIndicator from "./ContextIndicator";
+import { EffortButton, EffortPanel, type EffortProps } from "./EffortPopover";
 import { TypeIcon } from "./FileCards";
 
 // How long a note about a file that cannot be attached stays
@@ -65,6 +65,7 @@ export default function Composer({
   asked,
   accept,
   context,
+  effort,
   returned,
   draft,
   commands,
@@ -78,6 +79,7 @@ export default function Composer({
   asked?: string; // whom the empty composer says to ask
   accept: AttachAccept | null;
   context: ContextFill | null;
+  effort: EffortProps; // the chat's effort, set in the pop-over of the context ring (see EffortPopover.tsx)
   returned: { key: number; items: Returned[] } | null;
   draft: string;
   commands: SlashCommand[];
@@ -111,6 +113,11 @@ export default function Composer({
   const [waiting, setWaiting] = useState(false);
   const waitingRef = useRef(false);
   const [note, setNote] = useState<string | null>(null);
+  // The pop-over of the context ring (see EffortPopover.tsx): open or not, and the ring's button, whose presses do not close it
+  const [effortOpen, setEffortOpen] = useState(false);
+  const effortPanelId = useId();
+  const effortButtonRef = useRef<HTMLButtonElement | null>(null);
+  const closeEffort = useCallback(() => setEffortOpen(false), []);
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
   // The textarea's box, the hidden copy of its text and the end of that, and the buttons at its bottom right (see fit)
   const inputRef = useRef<HTMLDivElement | null>(null);
@@ -455,6 +462,8 @@ export default function Composer({
 
   return (
     <>
+      {/* Over the chat, above the composer: the context ring's pop-over, as the composer's box clips what it holds */}
+      {effortOpen && <EffortPanel id={effortPanelId} context={context} effort={effort} buttonRef={effortButtonRef} onClose={closeEffort} />}
       {bubble.length > 0 && (
         // Over the chat, above the composer: what the commands the text could be do
         <div ref={bubbleRef} className={styles.commandBubble} role="listbox" aria-label="Commands">
@@ -608,8 +617,14 @@ export default function Composer({
             </div>
           </div>
           <div ref={actionsRef} className={styles.composerActions}>
-            {/* To the left of the attach button, or in its place when the chat takes no files */}
-            {context && <ContextIndicator used={context.used} full={context.full} />}
+            {/* The context ring, which opens the effort pop-over: to the left of the attach button, or in its place when the chat takes no files */}
+            <EffortButton
+              buttonRef={effortButtonRef}
+              context={context}
+              open={effortOpen}
+              panelId={effortPanelId}
+              onToggle={() => setEffortOpen((open) => !open)}
+            />
             {canAttach && (
               <>
                 <input

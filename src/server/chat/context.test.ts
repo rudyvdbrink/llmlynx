@@ -119,7 +119,7 @@ describe("what a reply adds to the conversation", () => {
 
   it("stores what each request took, and tells the chat view how full the window is", async () => {
     const run = await reply({ tools: [], turns: [], window: 8_000, usage: () => ({ input: 1_200, output: 300 }) });
-    expect(run.lines).toEqual([{ context: { used: 1_500, full: 5_600 } }]);
+    expect(run.lines).toEqual([{ context: { used: 1_500, full: 8_000 } }]);
     const rows = await run.rows();
     expect(rows.at(-1)).toMatchObject({ role: "assistant", content: "The answer.", metadata: { usage: { input: 1_200, output: 300, window: 8_000 } } });
   });

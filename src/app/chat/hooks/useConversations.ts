@@ -2,15 +2,25 @@
 
 import { useCallback, useState } from "react";
 import { useConversationList } from "@/hooks/useConversationList";
+import { isEffortValue, type EffortValue } from "@/lib/effort";
 import { normalizeSelection } from "@/lib/selection";
 import type { ContextFill, ConversationWithMessages, DisplayMessage, JobInfo, QueueItem } from "@/lib/types";
 
 /**
  * A conversation as the chat view opens it: its messages, how full the
- * model's context window was after its last reply, the job that runs for it
- * (the messages end with the step before it), and the messages that wait for it.
+ * model's context window was after its last reply, the effort the user set
+ * for it (see lib/effort.ts), the job that runs for it (the messages end with
+ * the step before it), and the messages that wait for it.
  */
-export type OpenedConversation = { id: string; model: string | null; messages: DisplayMessage[]; context: ContextFill | null; job: JobInfo | null; queue: QueueItem[] };
+export type OpenedConversation = {
+  id: string;
+  model: string | null;
+  messages: DisplayMessage[];
+  context: ContextFill | null;
+  effort: EffortValue | null;
+  job: JobInfo | null;
+  queue: QueueItem[];
+};
 
 /** Reads the conversation `id` as the chat view shows it. */
 export async function readConversation(id: string): Promise<OpenedConversation> {
@@ -30,6 +40,7 @@ export async function readConversation(id: string): Promise<OpenedConversation> 
       ...(m.checkpoint ? { checkpoint: m.checkpoint } : {}),
     })),
     context: conversation.context ?? null,
+    effort: isEffortValue(conversation.effort) ? conversation.effort : null,
     job: conversation.job ?? null,
     queue: conversation.queue ?? [],
   };

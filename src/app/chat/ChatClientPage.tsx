@@ -8,11 +8,12 @@ import { rememberChat } from "@/hooks/useLastChat";
 import { useSkillList } from "@/hooks/useSkillList";
 import { DEFAULT_MODELS, hasModel } from "@/lib/providers";
 import { parseSelection, toSelection } from "@/lib/selection";
-import { SANDBOX_TOOL_NAMES } from "@/lib/agentTools";
+import { hasSandboxContent } from "@/lib/sandboxContent";
 import { BUILTIN_COMMANDS, type SlashCommand } from "@/lib/skills";
 import type { SessionUser } from "@/lib/types";
 import { useConversations } from "./hooks/useConversations";
 import { useChat, type Returned } from "./hooks/useChat";
+import { useEffort } from "./hooks/useEffort";
 import { useAttachAccept } from "./hooks/useAttachAccept";
 import { useComposerGlide } from "./hooks/useComposerGlide";
 import MessageList from "./components/MessageList";
@@ -73,6 +74,9 @@ export default function ChatClientPage({
     newConversation,
   } = useConversations(selection, setSelection);
 
+  // The chat's effort (see lib/effort.ts): what the chosen model takes, and what the user set it to
+  const { choices: effortChoices, value: effortValue, setValue: setEffort, load: loadEffort, reset: resetEffort } = useEffort(selection);
+
   // Messages the user took back (or stopped), which go back into the composer
   const [returned, setReturned] = useState<{ key: number; items: Returned[] } | null>(null);
   const onReturned = useCallback((items: Returned[]) => setReturned((r) => ({ key: (r?.key ?? 0) + 1, items })), []);
@@ -96,6 +100,7 @@ export default function ChatClientPage({
   } = useChat({
     conversationId: activeConversationId,
     selection,
+    effort: effortValue,
     ensureConversation,
     refreshConversations,
     setLiveCost: conversationList.setLiveCost,
@@ -104,6 +109,7 @@ export default function ChatClientPage({
     onRemoved: () => {
       newConversation();
       reset();
+      resetEffort();
     },
   });
 
@@ -118,14 +124,17 @@ export default function ChatClientPage({
       setOpening(true);
       try {
         const opened = await openConversation(id);
-        if (count === opens.current) loadHistory(opened);
+        if (count === opens.current) {
+          loadHistory(opened);
+          loadEffort(opened);
+        }
       } catch {
         if (count === opens.current) noteFailure(OPEN_FAILED);
       } finally {
         if (count === opens.current) setOpening(false);
       }
     },
-    [openConversation, loadHistory, noteFailure]
+    [openConversation, loadHistory, loadEffort, noteFailure]
   );
 
   // Opens the conversation picked in the sidebar on another page (/chat?conversation=<id>),
@@ -140,14 +149,9 @@ export default function ChatClientPage({
   // The other pages link back to this conversation
   useEffect(() => rememberChat(activeConversationId), [activeConversationId]);
 
-  // The chat has a sandbox from its first run, install or download on: then its panel's chevron shows
-  const hasSandbox = useMemo(
-    () =>
-      messages.some((m) =>
-        m.trace?.some((item) => item.kind === "tool" && (SANDBOX_TOOL_NAMES as string[]).includes(item.step.name))
-      ),
-    [messages]
-  );
+  // The sandbox button shows once the chat has anything in its sandbox: a file the user attached or a
+  // tool made, a run, an install, a download or notes
+  const hasSandbox = useMemo(() => hasSandboxContent(messages), [messages]);
   // Every chat opens with the panel collapsed
   const [sandboxOpen, setSandboxOpen] = useState(false);
   // The file a card in the chat asked to show (a version's id): the panel opens
@@ -177,6 +181,7 @@ export default function ChatClientPage({
 
   function clearChat(draft = "") {
     reset();
+    resetEffort();
     setComposer(({ key }) => ({ key: key + 1, draft }));
   }
 
@@ -247,6 +252,7 @@ export default function ChatClientPage({
             asked={asked}
             accept={accept}
             context={context}
+            effort={{ choices: effortChoices, value: effortValue, onChange: setEffort }}
             returned={returned}
             onSend={send}
             commands={commands}

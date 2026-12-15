@@ -78,6 +78,17 @@ it("serves a file that is not an image as it is, as a download, whatever size is
   expect(res.headers.get("content-disposition")).toContain("attachment;");
 });
 
+it("shows a PDF in the browser, and downloads it with ?download=1", async () => {
+  const id = await stored("reports/report.pdf", "application/pdf", Buffer.from("%PDF-1.4\n%%EOF\n"));
+  const res = await get(id);
+  expect(res.headers.get("content-type")).toBe("application/pdf");
+  expect(res.headers.get("content-disposition")).toContain('inline; filename="report.pdf"');
+  expect(res.headers.get("content-security-policy")).not.toContain("sandbox");
+  const download = await get(id, "?download=1");
+  expect(download.headers.get("content-disposition")).toContain("attachment;");
+  expect(download.headers.get("content-security-policy")).toContain("sandbox");
+});
+
 it("serves only the user's own files", async () => {
   const id = await stored("dog.jpg", "image/jpeg", await photo());
   currentUser = { id: await newUser() };

@@ -13,6 +13,7 @@ import { NO_REDACTION, type Redactor } from "@/server/redact";
 import { addConversationCost, conversationCost } from "./cost";
 import { saveRequestSetup, type RequestSetupInput } from "./setup";
 import type { CheckpointMeta, StepRun } from "./view";
+import { isEffortValue, type EffortValue } from "@/lib/effort";
 
 // Helper to make a short title from the first user message
 export function makeTitleFrom(content: string, maxWords = 8, maxChars = 80) {
@@ -45,6 +46,28 @@ export async function resolveConversation(
   return convo.id;
 }
 
+/** The effort the user set for the conversation (see lib/effort.ts); null while its model uses its own default. */
+export async function conversationEffort(userId: string, conversationId: string): Promise<EffortValue | null> {
+  const row = await prisma.conversation.findFirst({ where: { id: conversationId, userId }, select: { effort: true } });
+  return isEffortValue(row?.effort) ? row.effort : null;
+}
+
+/** Keeps `effort` as the conversation's: for the messages that wait for it, and for the next time it is opened. */
+export async function saveEffort(conversationId: string, effort: EffortValue | null): Promise<void> {
+  await prisma.conversation.update({ where: { id: conversationId }, data: { effort: effort === null ? Prisma.DbNull : effort } });
+}
+
+/** The effort the user last set (see lib/effort.ts): what a new chat starts with, where its model takes it. Null while none was set. */
+export async function preferredEffort(userId: string): Promise<EffortValue | null> {
+  const row = await prisma.user.findUnique({ where: { id: userId }, select: { effort: true } });
+  return isEffortValue(row?.effort) ? row.effort : null;
+}
+
+/** Keeps `effort` as what the user's new chats start with; null forgets it. */
+export async function savePreferredEffort(userId: string, effort: EffortValue | null): Promise<void> {
+  await prisma.user.update({ where: { id: userId }, data: { effort: effort === null ? Prisma.DbNull : effort } });
+}
+
 // How many conversations to look back through for an agent that still exists
 const LAST_USED_LOOKBACK = 20;
 
@@ -71,7 +94,7 @@ export async function getLastUsedSelection(userId: string): Promise<string | nul
 }
 
 /** The position the next message of a conversation gets. */
-async function nextPosition(tx: Prisma.TransactionClient, conversationId: string): Promise<number> {
+export async function nextPosition(tx: Prisma.TransactionClient, conversationId: string): Promise<number> {
   const last = await tx.message.findFirst({
     where: { conversationId },
     orderBy: { position: "desc" },

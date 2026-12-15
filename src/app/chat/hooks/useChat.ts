@@ -8,6 +8,7 @@ import type { Checkpoint, ContextFill, DisplayMessage, JobInfo, QueueItem, Reply
 import { traceText } from "@/lib/trace";
 import { endReply, isFileList, isToolLine, NEW_REPLY, readReplyLine, type StreamedReply } from "./streamedReply";
 import { readConversation, type OpenedConversation } from "./useConversations";
+import type { EffortValue } from "@/lib/effort";
 
 // The chat of one conversation, as it happens on the server: the replies run
 // there as jobs, apart from the requests that start them (see
@@ -100,6 +101,7 @@ type LocalSend = {
   content: string;
   files: SentFile[];
   selection: string;
+  effort: EffortValue | null; // the chat's effort as set when it was sent (see lib/effort.ts); null: the model's default
   offline: boolean;
   // A request of it may have reached the server, whose answer did not arrive
   tried: boolean;
@@ -132,6 +134,7 @@ type Starting = { conversationId: string; kind: JobInfo["kind"]; requestId?: str
 export function useChat({
   conversationId,
   selection,
+  effort,
   ensureConversation,
   refreshConversations,
   setLiveCost,
@@ -140,6 +143,7 @@ export function useChat({
 }: {
   conversationId: string | null; // the conversation the chat shows; null for a new chat
   selection: string;
+  effort: EffortValue | null; // what the user set the chat's effort to (see lib/effort.ts); null: the model's default
   ensureConversation: () => Promise<string>;
   refreshConversations: () => Promise<void>;
   // Shows what the conversation cost so far while the reply streams, until the list has it (null)
@@ -188,9 +192,9 @@ export function useChat({
   const listTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // The latest props, for the stream's handlers, which live longer than one render
-  const props = useRef({ selection, ensureConversation, refreshConversations, setLiveCost, onReturned, onRemoved });
+  const props = useRef({ selection, effort, ensureConversation, refreshConversations, setLiveCost, onReturned, onRemoved });
   useEffect(() => {
-    props.current = { selection, ensureConversation, refreshConversations, setLiveCost, onReturned, onRemoved };
+    props.current = { selection, effort, ensureConversation, refreshConversations, setLiveCost, onReturned, onRemoved };
   });
 
   const bumpOutbox = useCallback(() => setOutboxTick((n) => n + 1), []);
@@ -620,6 +624,7 @@ export function useChat({
             requestId: item.requestId,
             ...(item.files.length ? { uploads: item.files.map((f) => f.id) } : {}),
             ...(kind === "agent" ? { agentId: value } : { model: item.selection }),
+            effort: item.effort,
             ...(item.tried ? { retry: true } : {}),
           }),
         });
@@ -724,7 +729,7 @@ export function useChat({
       const content = text.trim();
       if (!content && !files.length) return;
       for (const f of files) sentFiles.set(f.id, f.file);
-      const { selection, ensureConversation } = props.current;
+      const { selection, effort, ensureConversation } = props.current;
 
       let conversationId: string;
       try {
@@ -747,7 +752,7 @@ export function useChat({
       const requestId = failedSend?.content === content && failedSend.files === fileKey ? failedSend.requestId : newRequestId();
       failedSendRef.current = null;
       const resend: Resend = { content, files: fileKey, requestId };
-      const item: LocalSend = { requestId, conversationId, content, files, selection, offline: false, tried: false };
+      const item: LocalSend = { requestId, conversationId, content, files, selection, effort, offline: false, tried: false };
 
       // While a reply runs, or messages wait before it, it waits too
       const waits =

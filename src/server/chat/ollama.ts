@@ -8,6 +8,7 @@ import { openContext, type ContextConfig, type ContextLine } from "./context";
 import type { AssistantReply } from "./conversation";
 import { addToLastMessage, runToolLoop, type ChatToolContext, type ModelTurn } from "./toolLoop";
 import type { ViewMessage } from "./view";
+import type { EffortValue } from "@/lib/effort";
 
 // A message as Ollama's /api/chat takes it.
 export type OllamaMessage = {
@@ -31,6 +32,8 @@ export type OllamaChatRequest = {
   // (a plain chat), it is the window Ollama loaded the model with
   context?: ContextConfig | null;
   options?: unknown; // agent generation settings, passed through as Ollama options
+  // The chat's effort (see lib/effort.ts), as Ollama's `think`: whether the model thinks, or at which level
+  think?: EffortValue;
   // The tools the model can call; with none, the chat is a single request
   tools?: ToolDefinition[];
   // Most tool calls per reply (0: no limit), see runToolLoop
@@ -151,11 +154,15 @@ async function postChat(baseUrl: string, body: object, signal: AbortSignal): Pro
  * model again for it.
  */
 export async function askOllama(
-  { baseUrl, model, options }: Pick<OllamaChatRequest, "baseUrl" | "model" | "options">,
+  { baseUrl, model, options, think }: Pick<OllamaChatRequest, "baseUrl" | "model" | "options" | "think">,
   view: ViewMessage[],
   signal: AbortSignal
 ): Promise<string> {
-  const res = await postChat(baseUrl, { model, messages: toOllama(view), stream: false, ...(options ? { options } : {}) }, signal);
+  const res = await postChat(
+    baseUrl,
+    { model, messages: toOllama(view), stream: false, ...(options ? { options } : {}), ...(think !== undefined ? { think } : {}) },
+    signal
+  );
   const body = (await res.json().catch(() => ({}))) as { message?: { content?: unknown }; error?: unknown };
   if (typeof body.error === "string" && body.error) throw new Error(body.error);
   return typeof body.message?.content === "string" ? body.message.content : "";
@@ -182,12 +189,12 @@ export async function askOllama(
  * call the model wrote wrong is made once more first, with a note for the model.
  */
 export function streamOllamaChat(
-  { baseUrl, model, view, context: contextConfig = null, options, tools = [], maxToolCalls = DEFAULT_MAX_TOOL_CALLS, toolContext, forAgent }: OllamaChatRequest,
+  { baseUrl, model, view, context: contextConfig = null, options, think, tools = [], maxToolCalls = DEFAULT_MAX_TOOL_CALLS, toolContext, forAgent }: OllamaChatRequest,
   reply: AssistantReply
 ): ReadableStream<Uint8Array> {
   const abort = new AbortController();
   const encoder = new TextEncoder();
-  const opts = options ? { options } : {};
+  const opts = { ...(options ? { options } : {}), ...(think !== undefined ? { think } : {}) };
   let cancelled = false;
 
   return new ReadableStream<Uint8Array>({

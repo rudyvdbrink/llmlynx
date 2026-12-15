@@ -186,6 +186,8 @@ export async function callMcpTool(
       if (count > 1 && !edit.all) return output(`Error executing tool files_edit: Edit ${i + 1}: this text occurs ${count} times`, { isError: true });
       text = edit.all ? text.split(edit.find).join(edit.replace) : text.replace(edit.find, () => edit.replace);
     }
+    // Cells, which only workbooks have, as lines "Sheet1!B3=42" at the end
+    for (const cell of (args.cells as { cell: string; value: unknown }[] | undefined) ?? []) text += `\n${cell.cell}=${cell.value ?? ""}`;
     const target = String(args.new_name ?? args.name);
     return output(`Edited ${args.name}: ${edits.length} edits.`, {
       files: [{ name: target, mimeType: "text/plain", data: Buffer.from(text).toString("base64") }],

@@ -118,7 +118,7 @@ describe("a chat on Chat Completions", () => {
 
   it("tells the chat view how full the window is, by what the request took", async () => {
     const { lines } = await chat({ context: { conversationId: "none", tools, security: null, window: 100_000 } });
-    expect(lines.filter((line) => line.context)).toEqual([{ context: { used: 1_000, full: 70_000 } }]);
+    expect(lines.filter((line) => line.context)).toEqual([{ context: { used: 1_000, full: 100_000 } }]);
   });
 
   it("asks OpenRouter to cache the prompt for a model that only caches on request", async () => {

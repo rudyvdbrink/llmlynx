@@ -20,7 +20,7 @@ export type FileInfo = {
 };
 
 /**
- * Where a file came from: attached by the user, made by a file tool
+ * Where a file came from: attached or edited by the user, made by a file tool
  * ("model"), made or changed by code, or downloaded from the internet. Files
  * from code or the internet are untrusted (see isUntrusted).
  */
@@ -66,9 +66,18 @@ const FILE_SELECT = {
 
 type FileRow = Prisma.MessageAttachmentGetPayload<{ select: typeof FILE_SELECT }>;
 
+/**
+ * Where a stored file came from: its row's origin when it has one ("code",
+ * "internet", or "user" for a version the user edited in the sandbox panel),
+ * else the user attached it (a user message) or a file tool made it.
+ */
+export function originOf(row: { origin: string | null; message: { role: string } }): FileOrigin {
+  if (row.origin === "code" || row.origin === "internet" || row.origin === "user") return row.origin;
+  return row.message.role === "user" ? "user" : "model";
+}
+
 function toVersion(row: FileRow): FileVersion {
-  const origin: FileOrigin =
-    row.origin === "code" || row.origin === "internet" ? row.origin : row.message.role === "user" ? "user" : "model";
+  const origin = originOf(row);
   return {
     id: row.id,
     name: row.name ?? "file",

@@ -350,6 +350,18 @@ export function ExternalLinkIcon(props: IconProps) {
   );
 }
 
+// Lucide's "maximize-2"
+export function MaximizeIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M15 3h6v6" />
+      <path d="m21 3-7 7" />
+      <path d="m3 21 7-7" />
+      <path d="M9 21H3v-6" />
+    </Icon>
+  );
+}
+
 // Lucide's "graduation-cap"
 export function SkillsIcon(props: IconProps) {
   return (

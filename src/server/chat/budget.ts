@@ -175,7 +175,7 @@ export function createBudget(window: number, tools: ToolDefinition[]) {
       roundChars += chars;
     },
     /** How full the window is, for the indicator, after a request that took `usage`. */
-    fill: (usage: Usage): ContextFill => ({ used: usage.input + usage.output, full: start }),
+    fill: (usage: Usage): ContextFill => ({ used: usage.input + usage.output, full: counted }),
   };
 }
 
