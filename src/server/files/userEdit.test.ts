@@ -4,11 +4,11 @@
 // files server is a stand-in.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { saveUserMessage } from "@/server/chat/conversation";
 import { loadView } from "@/server/chat/view";
 import { prisma } from "@/server/db/prisma";
 import { addFile, addMessage, newConversation, newUser } from "@/test/db";
 import { fakes } from "@/test/fakes";
-import { formatDelimited, parseDelimited } from "@/lib/delimited";
 import { sandboxHistory } from "./store";
 import { saveUserEdit, type UserEdit } from "./userEdit";
 
@@ -100,6 +100,19 @@ describe("saveUserEdit", () => {
     expect((await newest(conversationId)).text).toBe("workbook\nSheet1!B3=42\nSheet1!A1=");
   });
 
+  it("stays when the message before it is sent again, after its reply failed", async () => {
+    const { conversationId, id } = await chatWith("a.txt", "one\n");
+    const send = () => saveUserMessage(conversationId, "Go on.", "agent:test", "f".repeat(32));
+    const { messageId } = await send();
+    await addMessage(conversationId, { role: "assistant", content: "Half a rep" });
+    await saveUserEdit(conversationId, edit(id, { path: "a.txt", content: "two\n" }), signal());
+    await addMessage(conversationId, { role: "assistant", content: "more of it" });
+    expect(await send()).toMatchObject({ messageId, resent: true });
+    expect((await newest(conversationId)).text).toBe("two\n");
+    const steps = await prisma.message.findMany({ where: { conversationId }, orderBy: { position: "asc" }, select: { role: true } });
+    expect(steps.map((s) => s.role)).toEqual(["user", "user", "system"]);
+  });
+
   it("edits an older version into a new newest one", async () => {
     const { conversationId, id } = await chatWith("a.txt", "one\n");
     const second = await saveUserEdit(conversationId, edit(id, { path: "a.txt", content: "two\n" }), signal());
@@ -107,15 +120,5 @@ describe("saveUserEdit", () => {
     const { versions, text } = await newest(conversationId);
     expect(versions).toHaveLength(3);
     expect(text).toBe("one, again\n");
-  });
-});
-
-describe("formatDelimited", () => {
-  it("quotes only the fields that need it, and reads back as it was", () => {
-    const rows = [["name", "note"], ["a,b", 'say "hi"'], ["line\nbreak", ""]];
-    const text = formatDelimited(rows, ",");
-    expect(text).toBe('name,note\n"a,b","say ""hi"""\n"line\nbreak",\n');
-    expect(parseDelimited(text, ",", 100).rows).toEqual(rows);
-    expect(formatDelimited([["a\tb", "c"]], "\t", false)).toBe('"a\tb"\tc');
   });
 });

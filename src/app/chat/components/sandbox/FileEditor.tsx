@@ -4,7 +4,7 @@ import { useEffect, useImperativeHandle, useMemo, useState } from "react";
 import hljs from "highlight.js/lib/common";
 import styles from "./Sandbox.module.css";
 import { fetchWholeText, languageOf } from "./FilePreview";
-import { formatDelimited, parseDelimited } from "@/lib/delimited";
+import { delimiterOf, parseDelimited, withCells } from "@/lib/delimited";
 import { baseName, editModeOf, extensionOf } from "@/lib/files";
 
 // Longer text is edited without colours: highlighting it on every key would be slow
@@ -270,35 +270,27 @@ function useCellEdits(original: (r: number, c: number) => string) {
 /** A CSV or TSV file as a grid of its cells; one with very many rows as text. */
 function TableEditor({ id, name, handle, onDirty }: EditorProps) {
   const loaded = useWholeText(id);
-  const delimiter = extensionOf(name) === "tsv" ? "\t" : ",";
-  const rows = useMemo(
-    () => (loaded?.text === undefined ? null : parseDelimited(loaded.text, delimiter, GRID_MAX_ROWS)),
-    [loaded, delimiter]
-  );
-  if (!loaded || (loaded.text !== undefined && !rows)) return <p className={styles.note}>Loading…</p>;
-  if (loaded.text === undefined || !rows) return <p className={styles.note}>{loaded.error}</p>;
-  if (rows.more) return <CodeEditor name={name} original={loaded.text} handle={handle} onDirty={onDirty} />;
-  return (
-    <TableGrid
-      rows={rows.rows}
-      delimiter={delimiter}
-      finalNewline={loaded.text.endsWith("\n")}
-      handle={handle}
-      onDirty={onDirty}
-    />
-  );
+  const table = useMemo(() => {
+    if (loaded?.text === undefined) return null;
+    const delimiter = delimiterOf(name, loaded.text);
+    return { delimiter, ...parseDelimited(loaded.text, delimiter, GRID_MAX_ROWS) };
+  }, [loaded, name]);
+  if (!loaded || (loaded.text !== undefined && !table)) return <p className={styles.note}>Loading…</p>;
+  if (loaded.text === undefined || !table) return <p className={styles.note}>{loaded.error}</p>;
+  if (table.more) return <CodeEditor name={name} original={loaded.text} handle={handle} onDirty={onDirty} />;
+  return <TableGrid text={loaded.text} rows={table.rows} delimiter={table.delimiter} handle={handle} onDirty={onDirty} />;
 }
 
 function TableGrid({
+  text,
   rows,
   delimiter,
-  finalNewline,
   handle,
   onDirty,
 }: {
+  text: string;
   rows: string[][];
   delimiter: string;
-  finalNewline: boolean;
   handle: React.Ref<EditorHandle>;
   onDirty: (dirty: boolean) => void;
 }) {
@@ -311,19 +303,14 @@ function TableGrid({
     () => ({
       body() {
         if (!edits.size) return null;
-        const out = rows.map((row) => [...row]);
-        for (const [key, value] of edits) {
-          const [r, c] = key.split(":").map(Number);
-          while (out.length <= r) out.push([]);
-          while (out[r].length <= c) out[r].push("");
-          out[r][c] = value;
-        }
-        // Rows added below the table that ended up empty are left out
-        while (out.length > rows.length && out[out.length - 1].every((cell) => cell === "")) out.pop();
-        return { content: formatDelimited(out, delimiter, finalNewline) };
+        const changes = [...edits].map(([key, value]) => {
+          const [row, column] = key.split(":").map(Number);
+          return { row, column, value };
+        });
+        return { content: withCells(text, delimiter, changes) };
       },
     }),
-    [edits, rows, delimiter, finalNewline]
+    [edits, text, delimiter]
   );
   const columns = Math.max(1, reach.columns, ...rows.map((row) => row.length));
   return (

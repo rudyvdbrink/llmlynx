@@ -3,12 +3,17 @@
 // it on or off, some take named levels, and some do not think at all. The
 // chat's effort control (app/chat/components/EffortPopover.tsx) shows what the
 // chosen model takes, and the value the user picks goes with each message
-// (POST /api/chat) and is kept with the conversation.
+// (POST /api/chat). It is kept, with the conversation and for the user's next
+// chats, together with the values it was picked from: a model that takes other
+// values starts from its own default.
 
 export type EffortValue = boolean | string;
 
 /** What a model's effort can be set to, from least to most, and what it uses when nothing is set. */
 export type EffortChoices = { values: EffortValue[]; default: EffortValue | null };
+
+/** An effort the user set, as it is kept: the value, and all the values the model took that it was set for. */
+export type KeptEffort = { value: EffortValue; values: EffortValue[] };
 
 // Named levels from least to most, as Ollama's models and OpenRouter's catalog name them
 const LEVEL_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -80,4 +85,24 @@ export function validEffort(choices: EffortChoices | null, value: unknown): Effo
   if (!choices || !isEffortValue(value)) return null;
   const wanted = asValue(value);
   return choices.values.includes(wanted) ? wanted : null;
+}
+
+// More values than any model has
+const MAX_VALUES = 32;
+
+/** `raw`, such as a stored effort, as a kept effort; null when it is not one. */
+export function toKeptEffort(raw: unknown): KeptEffort | null {
+  const { value, values } = (raw && typeof raw === "object" ? raw : {}) as { value?: unknown; values?: unknown };
+  if (!isEffortValue(value) || !Array.isArray(values) || values.length > MAX_VALUES || !values.every(isEffortValue)) return null;
+  return values.includes(value) ? { value, values } : null;
+}
+
+/**
+ * What a kept effort is for a model with `choices`: its value when the model
+ * takes the same values as the one it was set for, otherwise null, for the
+ * default. The same name does not mean the same on a model with other levels.
+ */
+export function carriedEffort(choices: EffortChoices | null, kept: KeptEffort | null): EffortValue | null {
+  if (!choices || !kept || kept.values.length !== choices.values.length) return null;
+  return choices.values.every((value) => kept.values.includes(value)) ? validEffort(choices, kept.value) : null;
 }

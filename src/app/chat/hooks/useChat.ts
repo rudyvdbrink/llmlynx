@@ -101,7 +101,7 @@ type LocalSend = {
   content: string;
   files: SentFile[];
   selection: string;
-  effort: EffortValue | null; // the chat's effort as set when it was sent (see lib/effort.ts); null: the model's default
+  effort: EffortValue | null | undefined; // the chat's effort when it was sent (see lib/effort.ts); null: the model's default, undefined: not known
   offline: boolean;
   // A request of it may have reached the server, whose answer did not arrive
   tried: boolean;
@@ -143,7 +143,7 @@ export function useChat({
 }: {
   conversationId: string | null; // the conversation the chat shows; null for a new chat
   selection: string;
-  effort: EffortValue | null; // what the user set the chat's effort to (see lib/effort.ts); null: the model's default
+  effort: EffortValue | null | undefined; // the chat's effort (see lib/effort.ts); null: the model's default, undefined: not known, so the server decides
   ensureConversation: () => Promise<string>;
   refreshConversations: () => Promise<void>;
   // Shows what the conversation cost so far while the reply streams, until the list has it (null)

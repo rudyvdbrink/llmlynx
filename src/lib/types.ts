@@ -1,7 +1,7 @@
 // Types shared by the client and the API routes.
 
 import type { AgentSettings } from "./agentSettings";
-import type { EffortValue } from "./effort";
+import type { KeptEffort } from "./effort";
 import type { ToolAvailability, ToolIcon } from "./agentTools";
 import type { FileCard } from "./files";
 
@@ -133,7 +133,7 @@ export type ConversationWithMessages = ConversationSummary & {
   // How full the model's context window was after its last reply; null when that is not known
   context: ContextFill | null;
   // The effort the user set for it (see lib/effort.ts); null while its model uses its own default
-  effort?: EffortValue | null;
+  effort?: KeptEffort | null;
   // The job that runs for it: `messages` end with the step before it, and /api/live sends the rest
   job: JobInfo | null;
   // The messages that wait for it

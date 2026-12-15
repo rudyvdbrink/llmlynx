@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effortControl, effortLabel, isEffortValue, toEffortChoices, validEffort } from "./effort";
+import { carriedEffort, effortControl, effortLabel, isEffortValue, toEffortChoices, toKeptEffort, validEffort } from "./effort";
 
 describe("toEffortChoices", () => {
   it("orders the values from least to most and keeps the default", () => {
@@ -57,6 +57,36 @@ describe("validEffort", () => {
     expect(validEffort(choices, true)).toBeNull();
     expect(validEffort(choices, 3)).toBeNull();
     expect(validEffort(null, "high")).toBeNull();
+  });
+});
+
+describe("carriedEffort", () => {
+  const kept = { value: "low", values: ["low", "medium", "high"] };
+
+  it("is the value on a model that takes the same values, whatever its default", () => {
+    expect(carriedEffort({ values: ["low", "medium", "high"], default: "high" }, kept)).toBe("low");
+    expect(carriedEffort({ values: [false, true], default: true }, { value: false, values: [false, true] })).toBe(false);
+  });
+
+  it("is null, for the default, on a model that takes other values, even when the value is one of them", () => {
+    expect(carriedEffort({ values: [false, "low", "high", "xhigh"], default: "high" }, kept)).toBeNull();
+    expect(carriedEffort({ values: ["low", "medium", "high", "max"], default: "high" }, kept)).toBeNull();
+    expect(carriedEffort({ values: ["low", "medium"], default: null }, kept)).toBeNull();
+  });
+
+  it("is null when nothing is kept, or the model has no effort to set", () => {
+    expect(carriedEffort({ values: ["low", "medium", "high"], default: null }, null)).toBeNull();
+    expect(carriedEffort(null, kept)).toBeNull();
+  });
+});
+
+describe("toKeptEffort", () => {
+  it("takes a value with the values it was picked from, and nothing else", () => {
+    expect(toKeptEffort({ value: false, values: [false, true] })).toEqual({ value: false, values: [false, true] });
+    expect(toKeptEffort({ value: "max", values: ["low", "high"] })).toBeNull();
+    expect(toKeptEffort({ value: "low", values: ["low", 3] })).toBeNull();
+    expect(toKeptEffort("low")).toBeNull();
+    expect(toKeptEffort(null)).toBeNull();
   });
 });
 

@@ -27,7 +27,8 @@ export const runtime = "nodejs";
 // files (see attachAccept in server/tools/policy.ts).
 // `effort` sets the chat's effort (see lib/effort.ts) from this message on,
 // when the model takes the value: null takes it back to the model's default,
-// and without it the chat's effort stays as it is.
+// and without it the chat's effort stays as it is, or is what the user last
+// set, where the model takes the same values.
 // Responds with { conversationId } and { job } (a reply started), { queued }
 // (the message waits) or { delivered: true } (a retry of a send that arrived).
 

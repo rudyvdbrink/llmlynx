@@ -193,7 +193,7 @@ async function startReply({
           setup.apiConfig!,
           reply
         )
-      : streamOllamaChat({ ...toolRun, baseUrl: setup.baseUrl, model, view, context, options: setup.ollamaParams, think: setup.effort ?? undefined }, reply);
+      : streamOllamaChat({ ...toolRun, baseUrl: setup.baseUrl, model, view, context, options: setup.ollamaParams, think: setup.effort?.value }, reply);
   };
 
   return startJob({
@@ -260,7 +260,8 @@ export type SendOutcome =
  * the first did not arrive: then it is `delivered` and nothing happens.
  * `effort` sets the chat's effort (see lib/effort.ts) from this message on.
  * Without one, the conversation keeps its own; one that has none starts from
- * what the user last set (see preferredEffort), where its model takes it.
+ * what the user last set (see preferredEffort). Both only where the model takes
+ * the same values as the one they were set for, else it gets its default.
  */
 export async function sendMessage({
   userId,
@@ -288,13 +289,14 @@ export async function sendMessage({
   if (!target.model) return { error: "No model selected", status: 400 };
   if (uploads.length && !target.agent) return { error: "Only agents take files.", status: 400 };
   const kept = given ? await conversationEffort(userId, given) : null;
-  const setup = await chatSetup(userId, target, effort ?? kept ?? (await preferredEffort(userId)));
+  const setup = await chatSetup(userId, target, { set: effort, kept: [kept, await preferredEffort(userId)] });
   if ("error" in setup) return setup;
 
   const conversationId = await resolveConversation(userId, given, target.modelKey);
   if (!conversationId) return { error: "Conversation not found", status: 404 };
-  // What the model takes of the effort set is what the conversation keeps
-  if (setup.effort !== kept) await saveEffort(conversationId, setup.effort);
+  // The conversation keeps the effort it got; its own stays when that is only not known, or not for this model
+  const changed = setup.effort ? JSON.stringify(setup.effort) !== JSON.stringify(kept) : effort === null && !!kept;
+  if (changed) await saveEffort(conversationId, setup.effort);
 
   return inTurn(userId, async (): Promise<SendOutcome | Refusal> => {
     const running = runningJob(conversationId);
@@ -368,7 +370,7 @@ async function sendNext(userId: string, conversationId: string): Promise<boolean
   if (!target) return hold("The agent no longer exists.");
   if (!target.model) return hold("No model selected");
   if (next.files.length && !target.agent) return hold("Only agents take files.");
-  const setup = await chatSetup(userId, target, (await conversationEffort(userId, conversationId)) ?? (await preferredEffort(userId)));
+  const setup = await chatSetup(userId, target, { kept: [await conversationEffort(userId, conversationId), await preferredEffort(userId)] });
   if ("error" in setup) return hold(setup.error);
 
   // Out of the queue before the reply starts, so that no chat shows it twice

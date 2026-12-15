@@ -13,7 +13,7 @@ import { NO_REDACTION, type Redactor } from "@/server/redact";
 import { addConversationCost, conversationCost } from "./cost";
 import { saveRequestSetup, type RequestSetupInput } from "./setup";
 import type { CheckpointMeta, StepRun } from "./view";
-import { isEffortValue, type EffortValue } from "@/lib/effort";
+import { toKeptEffort, type KeptEffort } from "@/lib/effort";
 
 // Helper to make a short title from the first user message
 export function makeTitleFrom(content: string, maxWords = 8, maxChars = 80) {
@@ -47,24 +47,24 @@ export async function resolveConversation(
 }
 
 /** The effort the user set for the conversation (see lib/effort.ts); null while its model uses its own default. */
-export async function conversationEffort(userId: string, conversationId: string): Promise<EffortValue | null> {
+export async function conversationEffort(userId: string, conversationId: string): Promise<KeptEffort | null> {
   const row = await prisma.conversation.findFirst({ where: { id: conversationId, userId }, select: { effort: true } });
-  return isEffortValue(row?.effort) ? row.effort : null;
+  return toKeptEffort(row?.effort);
 }
 
 /** Keeps `effort` as the conversation's: for the messages that wait for it, and for the next time it is opened. */
-export async function saveEffort(conversationId: string, effort: EffortValue | null): Promise<void> {
+export async function saveEffort(conversationId: string, effort: KeptEffort | null): Promise<void> {
   await prisma.conversation.update({ where: { id: conversationId }, data: { effort: effort === null ? Prisma.DbNull : effort } });
 }
 
-/** The effort the user last set (see lib/effort.ts): what a new chat starts with, where its model takes it. Null while none was set. */
-export async function preferredEffort(userId: string): Promise<EffortValue | null> {
+/** The effort the user last set (see lib/effort.ts): what a new chat starts with, where its model takes the same values. Null while none was set. */
+export async function preferredEffort(userId: string): Promise<KeptEffort | null> {
   const row = await prisma.user.findUnique({ where: { id: userId }, select: { effort: true } });
-  return isEffortValue(row?.effort) ? row.effort : null;
+  return toKeptEffort(row?.effort);
 }
 
 /** Keeps `effort` as what the user's new chats start with; null forgets it. */
-export async function savePreferredEffort(userId: string, effort: EffortValue | null): Promise<void> {
+export async function savePreferredEffort(userId: string, effort: KeptEffort | null): Promise<void> {
   await prisma.user.update({ where: { id: userId }, data: { effort: effort === null ? Prisma.DbNull : effort } });
 }
 
@@ -127,7 +127,8 @@ const DRAFT_MS = 3_000;
  * also sets its title. A message with the `requestId` of the conversation's
  * last user message is a re-send of it (see send.ts): the message stays,
  * with its files (drafts sent again are dropped), and what the attempt before
- * stored of its reply goes, as this attempt writes the reply again.
+ * stored of its reply goes, as this attempt writes the reply again. What the
+ * user changed in the sandbox since stays (see server/files/userEdit.ts).
  */
 export async function saveUserMessage(
   conversationId: string,
@@ -145,7 +146,10 @@ export async function saveUserMessage(
           select: { id: true, position: true, metadata: true },
         });
         if ((last?.metadata as { requestId?: unknown } | null)?.requestId === requestId) {
-          await tx.message.deleteMany({ where: { conversationId, position: { gt: last!.position } } });
+          const after = { conversationId, position: { gt: last!.position } };
+          const system = await tx.message.findMany({ where: { ...after, role: "system" }, select: { id: true, metadata: true } });
+          const edits = system.filter((m) => (m.metadata as { fileEdit?: unknown } | null)?.fileEdit).map((m) => m.id);
+          await tx.message.deleteMany({ where: { ...after, id: { notIn: edits } } });
           if (uploads?.ids.length) await tx.upload.deleteMany({ where: { id: { in: uploads.ids }, userId: uploads.userId } });
           return { messageId: last!.id, position: last!.position, resent: true };
         }

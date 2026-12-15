@@ -1,7 +1,6 @@
 """The browser tools, on top of the session manager: what each MCP tool does
 to a chat's session, and what it returns. See server.py for the tool
-definitions the app calls, and the plan in scrap/browser_plan.md for the
-tool surface.
+definitions the app calls.
 """
 
 import asyncio
@@ -894,7 +893,7 @@ class Tools:
         return []
 
     async def fetch(self, url: str, user: str, chat: str) -> list[Any]:
-        """web_fetch: direct, or through the chat's session when the site needs it (see the plan's route table)."""
+        """web_fetch: direct, or through the chat's session when the site needs it."""
         url = await check_url(url)
         session = self.manager.live(user, chat) if chat else None
         if session is not None and await downloads.cookies_for(session, url):

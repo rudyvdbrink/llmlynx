@@ -12,7 +12,7 @@ import { ContextRing, contextShare } from "./ContextIndicator";
 export type EffortProps = {
   choices: EffortChoices | null; // null while not known, or when the model has no such setting
   value: EffortValue | null; // null: the model's default
-  onChange: (value: EffortValue | null) => void;
+  onChange: (value: EffortValue) => void;
 };
 
 // The ring in the pop-over, larger than the one in the button

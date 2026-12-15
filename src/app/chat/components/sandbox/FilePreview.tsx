@@ -7,7 +7,7 @@ import styles from "./Sandbox.module.css";
 import MarkdownMessage from "../MarkdownMessage";
 import { HtmlFrame } from "../FileCards";
 import { DownloadIcon } from "@/components/icons";
-import { parseDelimited } from "@/lib/delimited";
+import { delimiterOf, parseDelimited } from "@/lib/delimited";
 import { baseName, extensionOf, fileKind, formatSize, isHtml, isInlineImage, isPdf, isSvg, typeLabel } from "@/lib/files";
 
 // How much text one part of a long file is, and the most rows a table shows
@@ -17,6 +17,8 @@ const PDF_PAGES_AT_ONCE = 3;
 
 // How far below the visible end of a preview its next part starts to load
 const LOAD_AHEAD_PX = 800;
+// How long after a part that could not be loaded it is tried again
+const RETRY_MS = 5_000;
 
 // A phone's screen, as Sandbox.module.css has it
 const PHONE = "(max-width: 760px)";
@@ -92,6 +94,8 @@ function useText(id: string) {
     setLoading(true);
     const part = await fetchText(id, from.text.length);
     setState((prev) => (prev?.id === id && !part.error ? { ...part, text: prev.text + part.text } : prev));
+    // The end of the preview asks for the part again as soon as this is over
+    if (part.error) await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
     busy.current = false;
     setLoading(false);
   }
@@ -225,10 +229,10 @@ function Table({ rows, more }: { rows: (string | number | boolean | null)[][]; m
   );
 }
 
-function CsvView({ id, delimiter }: { id: string; delimiter: string }) {
+function CsvView({ id, name }: { id: string; name: string }) {
   const { text } = useText(id);
   const content = text?.text ?? "";
-  const table = useMemo(() => (content ? parseDelimited(content, delimiter, MAX_ROWS) : null), [content, delimiter]);
+  const table = useMemo(() => (content ? parseDelimited(content, delimiterOf(name, content), MAX_ROWS) : null), [content, name]);
   if (!text) return <p className={styles.note}>Loading…</p>;
   if (text.error) return <p className={styles.note}>{text.error}</p>;
   return <Table rows={table?.rows ?? []} more={!!table?.more || text.text.length < text.total} />;
@@ -354,7 +358,7 @@ export default function FilePreview({
   }
   if (isHtml(mimeType)) return <HtmlView id={id} name={name} />;
   if (ext === "md" || ext === "markdown") return <MarkdownView id={id} />;
-  if (ext === "csv" || ext === "tsv") return <CsvView id={id} delimiter={ext === "tsv" ? "\t" : ","} />;
+  if (ext === "csv" || ext === "tsv") return <CsvView id={id} name={name} />;
   if (ext === "xlsx" || ext === "xls") return <SheetsView id={id} />;
   if (ext === "pdf") return <PdfView id={id} name={name} full={full} />;
   if (ext === "docx" || ext === "pptx") return <PlainView id={id} />;

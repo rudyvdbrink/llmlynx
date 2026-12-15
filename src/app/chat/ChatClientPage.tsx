@@ -100,7 +100,7 @@ export default function ChatClientPage({
   } = useChat({
     conversationId: activeConversationId,
     selection,
-    effort: effortValue,
+    effort: effortChoices ? effortValue : undefined,
     ensureConversation,
     refreshConversations,
     setLiveCost: conversationList.setLiveCost,

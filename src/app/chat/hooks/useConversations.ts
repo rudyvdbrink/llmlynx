@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { useConversationList } from "@/hooks/useConversationList";
-import { isEffortValue, type EffortValue } from "@/lib/effort";
+import { toKeptEffort, type KeptEffort } from "@/lib/effort";
 import { normalizeSelection } from "@/lib/selection";
 import type { ContextFill, ConversationWithMessages, DisplayMessage, JobInfo, QueueItem } from "@/lib/types";
 
@@ -17,7 +17,7 @@ export type OpenedConversation = {
   model: string | null;
   messages: DisplayMessage[];
   context: ContextFill | null;
-  effort: EffortValue | null;
+  effort: KeptEffort | null;
   job: JobInfo | null;
   queue: QueueItem[];
 };
@@ -40,7 +40,7 @@ export async function readConversation(id: string): Promise<OpenedConversation> 
       ...(m.checkpoint ? { checkpoint: m.checkpoint } : {}),
     })),
     context: conversation.context ?? null,
-    effort: isEffortValue(conversation.effort) ? conversation.effort : null,
+    effort: toKeptEffort(conversation.effort),
     job: conversation.job ?? null,
     queue: conversation.queue ?? [],
   };
