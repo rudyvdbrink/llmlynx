@@ -2,26 +2,6 @@
 // the agents page. Shared by the agents API (validation), the agents page and
 // the chat view (icons). What each tool does is in server/tools/definitions.ts.
 
-export const AGENT_TOOLS = [
-  "web_search",
-  "reverse_image_search_by_url",
-  "web_read",
-  "browser",
-  "browser_screenshot",
-  "read_file",
-  "view_pdf_pages",
-  "create_file",
-  "edit_file",
-  "create_document",
-  "create_spreadsheet",
-  "web_fetch",
-  "run_code",
-  "install_packages",
-  "git",
-] as const;
-
-export type AgentToolName = (typeof AGENT_TOOLS)[number];
-
 /** The browsing tools the browser checkbox gives: they work on the page open in the chat's own browser session. */
 export const BROWSER_TOOL_NAMES = [
   "browser_open",
@@ -58,7 +38,7 @@ export type ToolName =
 
 export type ToolIcon = "globe" | "spanner" | "file" | "code" | "package" | "git";
 
-export const AGENT_TOOL_INFO: Record<AgentToolName, { label: string; help: string; icon: ToolIcon }> = {
+export const AGENT_TOOL_INFO = {
   web_search: {
     label: "Web search",
     help: "Searches the web and gets back titles, links and short descriptions.",
@@ -134,7 +114,10 @@ export const AGENT_TOOL_INFO: Record<AgentToolName, { label: string; help: strin
     help: "Clones public repositories into the chat's sandbox, and works on them with git: history, diffs, branches, commits, merges and pulls. Cannot push.",
     icon: "git",
   },
-};
+} satisfies Record<string, { label: string; help: string; icon: ToolIcon }>;
+
+export type AgentToolName = keyof typeof AGENT_TOOL_INFO;
+export const AGENT_TOOLS = Object.keys(AGENT_TOOL_INFO) as AgentToolName[];
 
 /** What a tool needs besides itself: install_packages only works together with run_code, a screenshot needs a page open in the browser. */
 export const TOOL_REQUIRES: Partial<Record<AgentToolName, AgentToolName>> = { install_packages: "run_code", browser_screenshot: "browser" };

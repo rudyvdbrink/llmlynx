@@ -7,13 +7,13 @@
 // and an edit of its own that names the old version is refused.
 
 import { prisma } from "@/server/db/prisma";
-import { nextPosition } from "@/server/chat/conversation";
+import { nextPosition } from "@/server/chat/persistence/conversation";
 import { roomError } from "@/server/sandbox/room";
 import { callMcpTool } from "@/server/tools/mcp";
 import { baseName, editModeOf, MAX_FILE_BYTES } from "@/lib/files";
 import { filesServer, serverError } from "./convert";
 import { isUtf8Text } from "./source";
-import { conversationFiles, fileData, fileHistories, isUntrusted } from "./store";
+import { currentFiles, fileData, fileHistories, isUntrusted } from "./store";
 
 const EDIT_TIMEOUT_MS = 120_000;
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
@@ -82,7 +82,7 @@ export async function saveUserEdit(conversationId: string, edit: UserEdit, signa
 
   if (data.equals(await fileData(newest.id))) return { id: newest.id, unchanged: true };
   if (data.length > MAX_FILE_BYTES) return { error: "The file would be larger than 20 MB.", status: 413 };
-  const full = roomError(await conversationFiles(conversationId), [{ name: newest.name, size: data.length }]);
+  const full = roomError(await currentFiles(conversationId), [{ name: newest.name, size: data.length }]);
   if (full) return { error: `Not saved: ${full}`, status: 413 };
 
   // A version made from a file of code or the internet stays untrusted, as one the model edits does

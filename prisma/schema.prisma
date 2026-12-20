@@ -181,7 +181,7 @@ model Upload {
 }
 
 // A message the user sent while a reply of its conversation ran: it is sent
-// when that reply ends, oldest first (see server/chat/queue.ts). Until then
+// when that reply ends, oldest first (see server/chat/runtime/queue.ts). Until then
 // its files stay drafts (Upload).
 model QueuedMessage {
   id             String       @id @default(uuid())
@@ -312,7 +312,7 @@ model RequestSetup {
   id           String    @id @default(uuid())
   userId       String
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  hash         String    // SHA-256 of the fields below, see server/chat/setup.ts
+  hash         String    // SHA-256 of the fields below, see server/chat/persistence/setup.ts
   systemPrompt String?   // null: the model got none (plain OpenAI and OpenRouter models)
   options      Json?     // generation options, such as an agent's settings
   tools        Json?     // tool definitions the model could call

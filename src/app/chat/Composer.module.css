@@ -1,0 +1,431 @@
+/* The message box: any attached files, then the text, at least two lines of it,
+   with the buttons at the bottom right beside the last line. Composer.tsx sizes
+   the textarea, so the text never runs under the buttons. */
+.composer {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+.composerInput { position: relative; }
+
+/* Composer.tsx sets the padding below the text. Its scrollbar is at the box's
+   right edge, and ends above the buttons. */
+.composer textarea {
+  display: block;
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 24px;
+  caret-color: var(--accent);
+  resize: none;
+  overflow-y: auto;
+  --padding-below: 13px;
+  padding: 11px 10px var(--padding-below) 14px;
+}
+.composer textarea::-webkit-scrollbar { width: 6px; }
+.composer textarea::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 999px; }
+.composer textarea::-webkit-scrollbar-track { background: transparent; margin: 14px 0 48px; }
+/* Browsers without those (Firefox): a thin one, the whole height */
+@supports not selector(::-webkit-scrollbar) {
+  .composer textarea { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
+}
+
+/* What an empty composer says, in the textarea's font and place. A long agent
+   name is cut off before the buttons (Composer.tsx measures their room). */
+.composerHint {
+  position: absolute;
+  top: 11px;
+  left: 14px;
+  right: var(--actions-room, 48px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 24px;
+  pointer-events: none;
+}
+
+/* A hidden copy of the text, right under the textarea's and wrapped as it is (see fit in
+   Composer.tsx). The chips in it show. */
+.composerMirror {
+  position: absolute;
+  top: 11px;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+/* On iPhones and iPads, a textarea has 3px more on either side of its text */
+@supports (-webkit-touch-callout: none) {
+  .composerMirror { border-inline: 3px solid transparent; }
+  .composerHint { margin-left: 3px; }
+}
+
+/* Beside the last line, 1px lower than its middle, so a line above stays clear
+   of them: with the padding below (13px) and half a line (12px), less half a
+   button (16px). In a box of one line, that is its middle.
+   Lines scrolled back pass behind them. */
+.composerActions {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.composerInput[data-scrolls] .composerActions {
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: 0 0 6px 3px var(--panel);
+}
+/* A scroll through the text stops at its end instead of moving the page */
+.composerInput[data-scrolls] textarea { overscroll-behavior: contain; }
+
+.composerButton {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.02s ease;
+}
+/* Taps a little around it count too, up to its neighbours */
+.composerButton::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+}
+.composerButton:hover { background: var(--surface-hover); }
+.composerButton:active { transform: translateY(1px); }
+.composerButton .uploadSpinner { margin: 0; color: var(--muted); }
+
+.stopButton:focus-visible {
+  outline: 2px solid #b91c1c;
+  outline-offset: 2px;
+}
+
+/* ===== Slash commands: what the command being typed does (see Composer.tsx) ===== */
+
+/* Over the messages, just above the composer, without moving them */
+.commandBubble {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 1;
+  /* The commands in one column, what they do in the next */
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  max-width: min(100%, 520px);
+  /* Many commands scroll, so that each stays in reach */
+  max-height: min(45vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.commandOption {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  column-gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.commandOption:hover,
+.commandOptionActive { background: var(--surface-hover); }
+.commandName {
+  font-family: var(--font-mono);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+/* The start of a long description */
+.commandHelp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* The commands that will be applied, over those in the textarea (see commandText.ts). It lights up
+   what is under it, so that the textarea's own text, selection and cursor show in the chips. Clicks
+   beside a remove button go to the textarea. */
+.commandChipLayer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+/* Nothing here may take room in the line: the text stays right over the textarea's */
+.commandChip {
+  visibility: visible;
+  padding-block: 2px;
+  border-radius: 11px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background: #12264b;
+  box-shadow: inset 0 0 0 1px #254a8c;
+  color: transparent;
+}
+.commandChipEnd { position: relative; }
+.commandChipRemove {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-top: -9px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: color-mix(in srgb, #fff 65%, transparent);
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* Taps a little around it count too */
+.commandChipRemove::after {
+  content: "";
+  position: absolute;
+  inset: -6px -5px -6px -3px;
+}
+.commandChipRemove:hover { color: #fff; background: rgba(255, 255, 255, 0.14); }
+
+/* ===== Files: attached in the composer ===== */
+
+/* In the composer, above the text */
+.attachedFiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 8px 0 10px;
+  min-width: 0;
+}
+
+.attachedFile {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 4px 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.attachedThumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex: none;
+}
+.attachedIcon { flex: none; color: var(--muted); }
+
+.attachedName {
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachedSize { color: var(--muted); font-size: 12px; white-space: nowrap; }
+
+.attachedRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.attachedRemove:hover,
+.attachedRemove:focus-visible { color: var(--text); background: var(--surface-hover); outline: none; }
+
+.attachNote {
+  align-self: center;
+  color: #f87171;
+  font-size: 13px;
+  padding: 0 4px;
+}
+
+/* A file that is being checked on the server (see Composer.tsx): a spinner in the size's place */
+.attachedChecking {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.attachedChecking .uploadSpinner { width: 12px; height: 12px; margin: 0; }
+
+/* A file that was refused, such as one with a virus: the chip grows to say why */
+.attachedFailed {
+  height: auto;
+  min-height: 32px;
+  padding-block: 4px;
+  border-color: color-mix(in srgb, #f87171 45%, transparent);
+}
+.attachedError {
+  min-width: 0;
+  color: #f87171;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* ===== The context ring and the effort pop-over (EffortPopover.tsx): how full
+   the model's context window is, as a ring that fills in the accent colour
+   (ContextIndicator.tsx), in a button like the attach and send buttons next to
+   it. The button opens the pop-over: the share as a percentage, and the chat's
+   effort control when its model has one. ===== */
+.contextRing { display: block; }
+.contextTrack {
+  fill: none;
+  stroke: color-mix(in srgb, var(--muted) 25%, transparent);
+}
+.contextArc {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.3s ease;
+}
+/* The pop-over, over the chat above the composer like the command bubble: the share of the context
+   window, then the effort control when the model has one */
+.effortPanel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 240px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.effortContext {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.effortPercent {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+/* A model that thinks or not: a switch */
+.effortSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.effortSwitch[aria-checked="true"] { color: var(--text); }
+.effortTrack {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(148, 178, 230, 0.18);
+  transition: background 0.15s ease;
+}
+.effortSwitch[aria-checked="true"] .effortTrack { background: var(--accent); }
+.effortKnob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text);
+  transition: left 0.15s ease;
+}
+.effortSwitch[aria-checked="true"] .effortKnob { left: 16px; }
+.effortSwitch:focus-visible { outline: none; }
+.effortSwitch:focus-visible .effortTrack { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }
+/* A model with levels: a slider, a dot under each of its stops, and the name of the level it is at */
+.effortSlider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.effortIcon {
+  flex: none;
+  color: var(--muted);
+}
+.effortRange {
+  flex: 1;
+  min-width: 160px;
+}
+.effortStops {
+  position: relative;
+  height: 4px;
+  /* Under the thumb's centre at each end (the thumb is 14px wide, see Form.module.css) */
+  margin: 0 7px;
+}
+.effortStops span {
+  position: absolute;
+  top: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  transform: translateX(-50%);
+}
+.effortStopCurrent { background: var(--text); }
+.effortLevel {
+  flex: none;
+  min-width: 5em;
+  text-align: right;
+  font-size: 12px;
+  color: var(--text);
+}

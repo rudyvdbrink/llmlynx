@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/server/auth/session";
-import { getModelInfo } from "@/server/chat/models";
-import { preferredEffort, savePreferredEffort } from "@/server/chat/conversation";
-import { effortChoicesOf, resolveTarget } from "@/server/chat/target";
+import { getModelInfo } from "@/server/chat/providers/models";
+import { preferredEffort, savePreferredEffort } from "@/server/chat/persistence/conversation";
+import { effortChoicesOf, resolveTarget } from "@/server/chat/runtime/target";
 import { jsonError } from "@/server/http";
 import { carriedEffort, toKeptEffort, type EffortChoices, type EffortValue } from "@/lib/effort";
 import { parseSelection } from "@/lib/selection";

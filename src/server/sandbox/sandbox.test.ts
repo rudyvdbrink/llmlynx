@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_FILE_BYTES, mimeTypeOf } from "@/lib/files";
 import { prisma } from "@/server/db/prisma";
-import { createAssistantReply } from "@/server/chat/conversation";
+import { createAssistantReply } from "@/server/chat/persistence/reply";
 import { conversationFiles, deleteSandboxFile, fileData, findFile, sandboxHistory } from "@/server/files/store";
 import { createAuditLog } from "@/server/security/audit";
 import { createSecurityContext } from "@/server/security/context";
@@ -116,6 +116,23 @@ describe("the sandbox's files", () => {
 });
 
 describe("run_code", () => {
+  it("checks the working folder against the files present after the code scan", async () => {
+    const chat = await newChat({ "project/data.csv": "a" });
+    let finishScan!: () => void;
+    fakes.clamdGate = new Promise<void>((resolve) => (finishScan = resolve));
+    const code = "print('hello')";
+    const running = chat.call("run_code", { language: "py", code, cwd: "project" });
+    try {
+      await vi.waitFor(() => expect(fakes.clamdScans).toContain(code));
+      await deleteSandboxFile(chat.conversationId, "project/data.csv");
+    } finally {
+      finishScan();
+    }
+    const result = await running;
+    expect(result.text).toContain("cwd must be a folder of the sandbox");
+    expect(fakes.runs).toHaveLength(0);
+  });
+
   it("tells the model whether it succeeded, what it printed, and what it did to the files", async () => {
     const chat = await newChat({ "data.csv": "a" });
     fakes.run = { output: "hello\n", changed: { "data.csv": "b", "new.txt": "n" }, deleted: [] };

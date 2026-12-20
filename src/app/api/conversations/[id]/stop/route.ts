@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/auth/session";
-import { stopConversation } from "@/server/chat/send";
+import { stopConversation } from "@/server/chat/runtime/send";
 import { jsonError } from "@/server/http";
 
 export const runtime = "nodejs";

@@ -2,7 +2,7 @@
 // and that a rebuild gives the same.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadView } from "@/server/chat/view";
+import { loadView } from "@/server/chat/context/view";
 import { prisma } from "@/server/db/prisma";
 import { getToolDefinition } from "@/server/tools/definitions";
 import { addFile, addMessage, newConversation, newUser } from "@/test/db";

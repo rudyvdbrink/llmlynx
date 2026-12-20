@@ -1,7 +1,10 @@
 "use client";
 
 import { memo } from "react";
-import styles from "../Chat.module.css";
+import styles from "../Messages.module.css";
+import chatStyles from "../Chat.module.css";
+import composerStyles from "../Composer.module.css";
+import timelineStyles from "../Timeline.module.css";
 import MarkdownMessage from "./MarkdownMessage";
 import FileCards from "./FileCards";
 import Reply from "./Reply";
@@ -13,7 +16,7 @@ import { formatSize } from "@/lib/files";
 import type { DisplayMessage, ReplyStatus } from "@/lib/types";
 
 /**
- * A message that waits for the reply to end (see server/chat/queue.ts): a
+ * A message that waits for the reply to end (see server/chat/runtime/queue.ts): a
  * user message with a quiet note below its text, and a quiet "Cancel send",
  * which puts it back in the composer. A message that could not be sent when
  * its turn came says why in place of the note.
@@ -29,15 +32,15 @@ function QueuedMessage({
 }) {
   return (
     <div className={`${styles.messageRow} ${styles.user}`}>
-      <div className={`${styles.bubble} ${styles.queuedBubble}`}>
+      <div className={styles.bubble}>
         {!!item.content && <MarkdownMessage content={item.content} commands={skillCommands} />}
         {!!item.files?.length && (
           <div className={styles.queuedFiles}>
             {item.files.map((file) => (
               <span key={file.id} className={styles.queuedFile} title={file.name}>
-                <TypeIcon name={file.name} className={styles.attachedIcon} />
-                <span className={styles.attachedName}>{file.name}</span>
-                <span className={styles.attachedSize}>{formatSize(file.size)}</span>
+                <TypeIcon name={file.name} className={composerStyles.attachedIcon} />
+                <span className={composerStyles.attachedName}>{file.name}</span>
+                <span className={composerStyles.attachedSize}>{formatSize(file.size)}</span>
               </span>
             ))}
           </div>
@@ -82,10 +85,10 @@ function MessageList({
   if (opening) {
     return (
       <section className={styles.messages} aria-label="Chat messages">
-        <div className={`${styles.messageRow} ${styles.bot} ${styles.opening}`}>
-          <div className={styles.thinking}>
-            <div className={styles.thinkingStatus} role="status">
-              <span className={styles.spinner} aria-hidden="true" />
+        <div className={`${styles.messageRow} ${styles.bot} ${timelineStyles.opening}`}>
+          <div className={timelineStyles.thinking}>
+            <div className={timelineStyles.thinkingStatus} role="status">
+              <span className={chatStyles.spinner} aria-hidden="true" />
               Opening the chat…
             </div>
           </div>
@@ -102,7 +105,7 @@ function MessageList({
         if (msg.role === "system") {
           return (
             <div key={idx} className={`${styles.messageRow} ${styles.bot}`}>
-              <div className={styles.thinking}>
+              <div className={timelineStyles.thinking}>
                 {msg.checkpoint ? (
                   <CheckpointMarker checkpoint={msg.checkpoint} onUndo={isStreaming ? undefined : onUndoCompact} />
                 ) : (

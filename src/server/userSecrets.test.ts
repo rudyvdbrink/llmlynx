@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/server/db/prisma";
 import { newUser } from "@/test/db";
-import { toolGuidance, toolsFor } from "@/server/tools/policy";
+import { toolGuidance } from "@/server/tools/guidance";
+import { toolsFor } from "@/server/tools/policy";
 import {
   chatSecrets,
   createSecret,

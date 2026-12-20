@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/session";
-import { getLastUsedSelection } from "@/server/chat/conversation";
+import { getLastUsedSelection } from "@/server/chat/persistence/conversation";
 import ChatClientPage from "./ChatClientPage";
 
 // `conversation` is set by the sidebar on other pages, to open that conversation here

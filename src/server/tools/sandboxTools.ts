@@ -5,7 +5,6 @@
 // its files (share_file), and undoing a change to files (undo_file).
 // The work is in server/sandbox. See definitions.ts for what a tool definition is.
 
-import { AGENT_TOOL_INFO } from "@/lib/agentTools";
 import { formatSize } from "@/lib/files";
 import { prisma } from "@/server/db/prisma";
 import {
@@ -34,7 +33,7 @@ import {
 } from "@/server/sandbox/code";
 import { runGit, splitCommand } from "@/server/sandbox/git";
 import { shortUrl, shorten, urlParameter } from "./args";
-import type { Args, ToolCallContext, ToolDefinition, ToolResult, ToolState } from "./definitions";
+import type { Args, ToolCallContext, ToolSpec, ToolResult, ToolState } from "./definitions";
 import { missingFile } from "./fileTools";
 import type { ToolFile } from "./mcp";
 
@@ -73,10 +72,9 @@ function gitLabel(args: Args, state: ToolState): string {
   return state === "done" ? `Ran ${what}` : `Could not run ${what}`;
 }
 
-export const SANDBOX_TOOLS: ToolDefinition[] = [
+export const SANDBOX_TOOLS: ToolSpec[] = [
   {
     name: "web_fetch",
-    icon: AGENT_TOOL_INFO.web_fetch.icon,
     description:
       "Download a file from a URL into this chat's sandbox, such as a CSV dataset, a PDF report, a spreadsheet or " +
       "an image, so that code can work on it, or so that you can show it in your reply or share it with the user " +
@@ -106,7 +104,6 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
   },
   {
     name: "run_code",
-    icon: AGENT_TOOL_INFO.run_code.icon,
     description:
       "Run code in this chat's sandbox: Python, JavaScript, TypeScript, or a shell command line (bash), such as " +
       "pytest or npm test. It runs in the sandbox folder, which holds the chat's files; files it writes there are " +
@@ -143,7 +140,6 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
   },
   {
     name: "read_run_log",
-    icon: "code",
     description:
       "Read what a run_code call printed, as it was kept, without running the code again: for the lines its result " +
       "left out. Give the run's id from that result, and the lines to read, or find to list the lines that hold some text.",
@@ -177,7 +173,6 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
   },
   {
     name: "install_packages",
-    icon: AGENT_TOOL_INFO.install_packages.icon,
     description:
       "Install packages for this chat's runs of code: from PyPI for Python, or from npm for JavaScript and " +
       "TypeScript. Name them, with a version if you want one (pandas==2.2.3, lodash@^4.17), or name a " +
@@ -210,7 +205,6 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
   },
   {
     name: "git",
-    icon: AGENT_TOOL_INFO.git.icon,
     description:
       "Run a git command on a repository in this chat's sandbox; the only way to use git here. Such as clone https://github.com/user/repo, " +
       "status, log --oneline -10, diff, add -A, commit -m \"message\", checkout -b feature, merge or pull. A " +
@@ -237,7 +231,6 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
   },
   {
     name: "share_file",
-    icon: "file",
     description:
       "Give the user a file of this chat's sandbox: it shows as a file card below your reply, from which they open " +
       "or download it. Use it when the user asks for a file, or when a run made a file the user asked for, rather " +
@@ -272,7 +265,6 @@ export const SANDBOX_TOOLS: ToolDefinition[] = [
   },
   {
     name: "undo_file",
-    icon: "file",
     description:
       "Undo the last change to a file of this chat's sandbox, made by a run of code, an edit, git or a download: the " +
       "file goes back to the version before it, also when it was deleted. Call it again to go further back. Or give " +

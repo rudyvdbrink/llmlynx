@@ -1,5 +1,5 @@
 // The effort of a chat: how much the model thinks before it answers. Models
-// differ in what it can be set to (see server/chat/models.ts): some only take
+// differ in what it can be set to (see server/chat/providers/models.ts): some only take
 // it on or off, some take named levels, and some do not think at all. The
 // chat's effort control (app/chat/components/EffortPopover.tsx) shows what the
 // chosen model takes, and the value the user picks goes with each message

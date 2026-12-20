@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/session";
-import { getLastUsedSelection } from "@/server/chat/conversation";
+import { getLastUsedSelection } from "@/server/chat/persistence/conversation";
 import AgentsClient from "./AgentsClient";
 
 // Server component: protect the Agents page

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
-import styles from "../Chat.module.css";
+import styles from "../Composer.module.css";
 import { BrainIcon } from "@/components/icons";
 import Slider from "@/components/Slider";
 import { effortControl, effortLabel, validEffort, type EffortChoices, type EffortValue } from "@/lib/effort";

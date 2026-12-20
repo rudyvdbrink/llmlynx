@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./Chat.module.css";
+import column from "@/components/PageColumn.module.css";
 import AppShell from "@/components/AppShell";
 import { useAgentList, useProviderModels } from "@/hooks/useModelCatalog";
 import { rememberChat } from "@/hooks/useLastChat";
@@ -232,7 +233,7 @@ export default function ChatClientPage({
         tick={toolsDone}
         reveal={shownFile}
       />
-      <div className={styles.chatArea}>
+      <div className={`${column.pageColumn} ${styles.chatArea}`}>
         <MessageList
           messages={messages}
           queue={queue}

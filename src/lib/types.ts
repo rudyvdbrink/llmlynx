@@ -52,7 +52,7 @@ export type ToolStep = {
 };
 
 // A checkpoint: from here on the model gets `summary` in place of the steps
-// before it (see server/chat/checkpoint.ts). "user": asked for with /compact;
+// before it (see server/chat/context/checkpoint.ts). "user": asked for with /compact;
 // "auto": made because the model's context window was full. `canUndo`: it can
 // still be taken back, as nothing was said since.
 export type Checkpoint = { id: string; summary: string; by: "user" | "auto"; canUndo?: boolean };
@@ -94,13 +94,13 @@ export type ReplyStatus = "reading" | "loading" | "thinking" | "compacting";
 export type ContextFill = { used: number; full: number };
 
 // Work that runs for a conversation on the server, apart from the request that
-// started it (see server/chat/jobs.ts): a reply, or a compaction the user asked
+// started it (see server/chat/runtime/jobs.ts): a reply, or a compaction the user asked
 // for. `after` is the position of the conversation's last step before the
 // job's own steps; `requestId` is that of the send that started it.
 export type JobInfo = { id: string; kind: "reply" | "compact"; after: number; requestId?: string };
 
 // A message the user sent while a reply ran, which is sent when the
-// conversation's job ends (see server/chat/queue.ts). `error` says why it
+// conversation's job ends (see server/chat/runtime/queue.ts). `error` says why it
 // could not be sent then: it waits until the user cancels it.
 export type QueueItem = { id: string; content: string; files?: FileCard[]; error?: string; requestId?: string };
 

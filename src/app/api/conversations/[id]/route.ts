@@ -3,12 +3,12 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/auth/session";
 import { jsonError, optionalString, readJsonObject } from "@/server/http";
-import { deleteUnusedSetups } from "@/server/chat/setup";
-import { contextFill, DISPLAY_MESSAGE_SELECT, sharedIds, shownImageIds, toDisplayMessages } from "@/server/chat/display";
-import { emitUserEvent } from "@/server/chat/events";
-import { forgetJobs, runningJob } from "@/server/chat/jobs";
-import { queuedUploadIds, queueOf } from "@/server/chat/queue";
-import { whileStopped } from "@/server/chat/send";
+import { deleteUnusedSetups } from "@/server/chat/persistence/setup";
+import { contextFill, DISPLAY_MESSAGE_SELECT, sharedIds, shownImageIds, toDisplayMessages } from "@/server/chat/presentation/display";
+import { emitUserEvent } from "@/server/chat/runtime/events";
+import { forgetJobs, runningJob } from "@/server/chat/runtime/jobs";
+import { queuedUploadIds, queueOf } from "@/server/chat/runtime/queue";
+import { whileStopped } from "@/server/chat/runtime/send";
 import { forgetPackages } from "@/server/sandbox/code";
 import { endChatSession } from "@/server/tools/browserSessions";
 import { userRedactor } from "@/server/userSecrets";
@@ -16,7 +16,7 @@ import { userRedactor } from "@/server/userSecrets";
 type Ctx = { params: Promise<{ id: string }> };
 
 // GET /api/conversations/:id -> get conversation with messages
-// While a job runs for it (see server/chat/jobs.ts), `job` says which, and the
+// While a job runs for it (see server/chat/runtime/jobs.ts), `job` says which, and the
 // messages end with the step before it: the chat gets the rest of it over
 // /api/live. `queue` holds the messages that wait for it. The user's secrets
 // are taken out of all text (see server/redact.ts), also what was said before

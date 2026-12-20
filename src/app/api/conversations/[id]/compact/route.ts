@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/auth/session";
-import { undoCheckpoint } from "@/server/chat/checkpoint";
-import { isRunning } from "@/server/chat/jobs";
-import { startCompaction } from "@/server/chat/send";
+import { undoCheckpoint } from "@/server/chat/context/checkpoint";
+import { isRunning } from "@/server/chat/runtime/jobs";
+import { startCompaction } from "@/server/chat/runtime/send";
 import { jsonError, optionalString, readJsonObject } from "@/server/http";
 
 export const runtime = "nodejs";
@@ -27,9 +27,9 @@ async function ownConversation(id: string) {
 // What the user's /compact does: the model of the chat (`model` or `agentId`,
 // as for POST /api/chat) writes a summary of the whole conversation so far,
 // which it gets from then on in place of the steps before it (see
-// server/chat/checkpoint.ts). `keep` is what the user asked to keep. The
+// server/chat/context/checkpoint.ts). `keep` is what the user asked to keep. The
 // steps stay stored, and the chat view keeps showing them. It runs as a job
-// (see server/chat/jobs.ts), which the chat follows over /api/live: its
+// (see server/chat/runtime/jobs.ts), which the chat follows over /api/live: its
 // output ends with { compacted: Checkpoint, context } or { error }.
 // Refused while a reply runs.
 export async function POST(req: Request, ctx: Ctx) {

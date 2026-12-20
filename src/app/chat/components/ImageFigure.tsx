@@ -2,7 +2,7 @@
 
 import { useContext, type ComponentProps } from "react";
 import type { ExtraProps } from "react-markdown";
-import styles from "../Chat.module.css";
+import styles from "../Images.module.css";
 import Carousel, { type CarouselItem } from "./Carousel";
 import { ImageButton, ImagePlaceholder, imageLabel, ReplyImagesContext } from "./ReplyImages";
 

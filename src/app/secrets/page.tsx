@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/session";
-import { getLastUsedSelection } from "@/server/chat/conversation";
+import { getLastUsedSelection } from "@/server/chat/persistence/conversation";
 import { listSecrets } from "@/server/userSecrets";
 import SecretsClient from "./SecretsClient";
 

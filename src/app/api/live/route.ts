@@ -1,9 +1,9 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/auth/session";
-import { listenToUser } from "@/server/chat/events";
-import { runningJob, watchJob } from "@/server/chat/jobs";
-import { queueOf } from "@/server/chat/queue";
+import { listenToUser } from "@/server/chat/runtime/events";
+import { runningJob, watchJob } from "@/server/chat/runtime/jobs";
+import { queueOf } from "@/server/chat/runtime/queue";
 
 export const runtime = "nodejs";
 
@@ -12,7 +12,7 @@ export const runtime = "nodejs";
 // browser tab, for all of it. It starts with { hello: { job, queue } }: the
 // job that runs for the conversation `c` the chat shows, if any, and the
 // messages that wait for it. Then:
-// - the lines of the jobs of `c` (see server/chat/jobs.ts), each with its job
+// - the lines of the jobs of `c` (see server/chat/runtime/jobs.ts), each with its job
 //   (`j`) and number (`s`): of the one that runs, from its start, and of each
 //   that starts later. With `job` and `after`, the chat comes back to the job
 //   it followed: it gets that job's lines after line `after`, or { gone: <job

@@ -11,7 +11,7 @@
 import { randomBytes } from "node:crypto";
 import { fileKind, formatSize, isHtml, mimeTypeOf, cleanFilePath } from "@/lib/files";
 import { isImageFile, markdownRef } from "@/lib/inlineImages";
-import { conversationFiles, fileData } from "@/server/files/store";
+import { currentFiles, sandboxInputs } from "@/server/files/store";
 import { TOOL_SCAN_TIMEOUT_MS, UPLOAD_VIRUS_TIMEOUT_MS } from "@/server/security/limits";
 import { scanVirus } from "@/server/security/scan";
 import type { Args, RunRecord, ToolCallContext, ToolResult } from "@/server/tools/definitions";
@@ -233,8 +233,6 @@ export async function runCode(args: Args, ctx: ToolCallContext): Promise<ToolRes
   if ("error" in chosen) return failure(chosen.error);
   const { language } = chosen;
   const security = ctx.security;
-  const folder = workingFolder(args.cwd, await conversationFiles(ctx.conversationId));
-  if ("error" in folder) return failure(folder.error);
   if (!security) return failure("the code could not be checked, so it was not run.");
 
   // The code itself is checked for malware before it runs
@@ -252,10 +250,14 @@ export async function runCode(args: Args, ctx: ToolCallContext): Promise<ToolRes
   }
 
   return withChatLock(ctx.conversationId, async () => {
-    const files = await conversationFiles(ctx.conversationId);
+    // Files can change during the scan. Resolve the folder from the same
+    // snapshot that supplies the inputs to this run.
+    const files = await currentFiles(ctx.conversationId);
+    const folder = workingFolder(args.cwd, files);
+    if ("error" in folder) return failure(folder.error);
     const full = roomError(files, []);
     if (full) return failure(full);
-    const inputs = await Promise.all(files.map(async (f) => ({ path: f.name, data: await fileData(f.id) })));
+    const inputs = await sandboxInputs(files);
     const outcome = await runInSandbox({
       conversationId: ctx.conversationId,
       language,

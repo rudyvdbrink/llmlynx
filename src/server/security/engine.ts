@@ -17,7 +17,7 @@ import type { ApprovalDecision, PauseOutcome, StepSecurity } from "@/lib/types";
 import { prisma } from "@/server/db/prisma";
 import { convertFile } from "@/server/files/convert";
 import { isUntrusted, rememberedScan, rememberScan, type ConversationFile, type FileInfo, type RememberedScan } from "@/server/files/store";
-import type { Args, ToolDefinition, ToolResult } from "@/server/tools/definitions";
+import type { Args, ToolSpec, ToolResult } from "@/server/tools/definitions";
 import { contentHash, createAuditLog, type AuditLog } from "./audit";
 import { contextFromSteps, type SecurityContext } from "./context";
 import { formatOf, guardText } from "./extract";
@@ -57,7 +57,7 @@ export async function openSecurity({
 }: {
   userId: string;
   conversationId: string;
-  tools: Pick<ToolDefinition, "name">[];
+  tools: Pick<ToolSpec, "name">[];
   audit: AuditLog;
 }): Promise<SecuritySession | null> {
   if (!tools.length) return null;
@@ -161,7 +161,7 @@ export function flaggedResult(
  * Throws only when `signal` aborts.
  */
 export async function checkAfterCall(
-  def: ToolDefinition,
+  def: ToolSpec,
   args: Args,
   result: ToolResult,
   session: SecuritySession,

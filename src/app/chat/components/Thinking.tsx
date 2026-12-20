@@ -1,11 +1,14 @@
 "use client";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import styles from "../Chat.module.css";
+import styles from "../Timeline.module.css";
+import chatStyles from "../Chat.module.css";
+import messagesStyles from "../Messages.module.css";
 import { ChevronRightIcon, WarningIcon } from "@/components/icons";
 import CheckpointMarker from "./CheckpointMarker";
 import ReasoningText from "./ReasoningText";
-import ToolLine, { ToolStepIcon } from "./ToolLine";
+import { ToolStepIcon } from "@/components/ToolStepIcon";
+import ToolLine from "./ToolLine";
 import type { ReplyStatus, ToolStep, TraceItem } from "@/lib/types";
 
 const LABELS: Record<ReplyStatus, string> = {
@@ -132,18 +135,18 @@ function Thinking({ trace = [], status }: { trace?: TraceItem[]; status: ReplySt
           </button>
         )
       ) : running ? (
-        <div className={styles.thinkingStatus}>
+        <div className={`${styles.thinkingStatus} ${messagesStyles.status}`}>
           <ToolStepIcon icon={running.icon} className={`${styles.toolIcon} ${styles.toolIconRunning}`} />
           <span className={styles.toolLabel}>{running.label}</span>
         </div>
       ) : asking ? (
-        <div className={styles.thinkingStatus}>
+        <div className={`${styles.thinkingStatus} ${messagesStyles.status}`}>
           <WarningIcon className={styles.warnIcon} />
           Paused: waiting for your choice
         </div>
       ) : (
-        <div className={styles.thinkingStatus}>
-          <span className={styles.spinner} aria-hidden="true" />
+        <div className={`${styles.thinkingStatus} ${messagesStyles.status}`}>
+          <span className={chatStyles.spinner} aria-hidden="true" />
           {status && LABELS[status]}
         </div>
       )}
@@ -152,7 +155,7 @@ function Thinking({ trace = [], status }: { trace?: TraceItem[]; status: ReplySt
           <div className={styles.thinkingClip}>
             <div
               ref={scrollRef}
-              className={`${styles.thinkingText} ${scrolling ? styles.scrolling : ""}`}
+              className={`${styles.thinkingText} ${messagesStyles.reasoning} ${scrolling ? styles.scrolling : ""}`}
               onScroll={onScroll}
               // A wide formula scrolling sideways; scroll events do not bubble, but can be captured
               onScrollCapture={(e) => e.target !== e.currentTarget && showScrollbars()}

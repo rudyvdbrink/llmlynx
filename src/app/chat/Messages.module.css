@@ -1,0 +1,562 @@
+/* Messages. As a scroll container it clips on all sides: its left padding
+   leaves room for a live reply's status icon, which sits centred on the
+   timeline 3.5px left of the reply (see .livePart), and its margin keeps the
+   messages in place. */
+.messages {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  margin-left: -2px;
+  padding: 2px 6px 2px 4px;
+}
+
+.messageRow { display: flex; }
+.messageRow.user { justify-content: flex-end; }
+/* A reply's parts, then its files and copy button */
+.messageRow.bot { flex-direction: column; align-items: flex-start; }
+
+.bubble {
+  width: fit-content;
+  max-width: 100%;
+  padding: 10px 12px;
+  line-height: 1.45;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.messageRow.user .bubble {
+  background: var(--bubble-user);
+  color: var(--bubble-user-text);
+  padding: 11px 13px;
+  border-radius: 8px 8px 2px 8px;
+}
+
+/* A message that waits for the reply to end (see MessageList.tsx): a quiet
+   note below its text, and a quiet link that takes it back */
+.queuedNote {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.queuedError { color: var(--amber); }
+.queuedCancel {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.queuedCancel:hover,
+.queuedCancel:focus-visible { color: var(--text); text-decoration-color: currentColor; outline: none; }
+.queuedFiles { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; margin-top: 6px; }
+.queuedFiles:first-child { margin-top: 0; }
+.queuedFile { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 13px; }
+
+.messageRow.bot .bubble {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: inherit;
+  /* Anchor the message-level copy button and leave room for it */
+  position: relative;
+  padding-right: 34px;
+  padding-bottom: 28px;
+}
+
+/* Scrollbars */
+.messages { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
+.messages::-webkit-scrollbar { width: 6px; }
+.messages::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 999px; }
+.messages::-webkit-scrollbar-track { background: transparent; }
+
+.bubble pre { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
+/* Code and math that scroll sideways stop at their ends instead of passing the
+   scroll on (which can go back in the history); up and down, the page scrolls */
+.bubble pre,
+.bubble :global(.katex-display),
+.reasoning pre,
+.reasoning :global(.katex-display) { overscroll-behavior-x: contain; }
+.bubble pre::-webkit-scrollbar { height: 6px; }
+.bubble pre::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 999px; }
+.bubble pre::-webkit-scrollbar-track { background: transparent; }
+
+.bubble p { margin: 0.35rem 0; }
+.bubble p:first-child { margin-top: 0; }
+.bubble p:last-child { margin-bottom: 0; }
+
+/* Links: a hairline underline that sits clear of the text and firms up under the
+   pointer. In the reasoning they are as quiet as its text. */
+.bubble a,
+.reasoning a:not(.screenshot) {
+  color: var(--link);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 0.2em;
+  transition: color 0.12s ease, text-decoration-color 0.12s ease;
+}
+.reasoning a:not(.screenshot) { color: color-mix(in srgb, var(--link) 70%, var(--muted)); }
+.bubble a:hover,
+.reasoning a:not(.screenshot):hover {
+  color: var(--link-hover);
+  text-decoration-color: currentColor;
+}
+.bubble a:focus-visible,
+.reasoning a:not(.screenshot):focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* Inline code spans: avoid vertical background bleed/overlap across lines */
+.bubble :not(pre) > code {
+  display: inline-block;
+  background: var(--surface);
+  border: none;
+  padding: 0.1em 0.45em;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+  line-height: 1.2;
+  -webkit-box-decoration-break: clone;
+          box-decoration-break: clone;
+}
+
+/* Code blocks: put background and padding on <pre>, not on <code> */
+.bubble pre {
+  background: #040408;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+  padding: 12px 12px;       /* visual padding without per-line overlap */
+  margin: 6px 0;
+  border-radius: 2px;
+  overflow: auto;           /* horizontal scroll for long lines */
+  background-clip: padding-box;
+}
+
+/* Ensure inner code adopts no padding/background and fills the block */
+.bubble pre code,
+.bubble code:global(.hljs),
+.bubble :global(.hljs) {
+  background: transparent !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  display: block;          /* prevent inline layout oddities */
+  line-height: 1.45;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  white-space: pre;        /* preserve formatting */
+}
+
+/* KaTeX display math: enable horizontal scroll on narrow screens without affecting page width.
+   KaTeX and highlight.js classes are global, hence :global(). */
+.bubble :global(.katex-display) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* overflow clips vertically too; leave room for tall symbols and the scrollbar */
+  padding: 0.25em 0 0.4em;
+  -webkit-overflow-scrolling: touch;
+  /* thin and in the theme's colors, like code blocks */
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+  /* do not let ancestor overflow-wrap influence math layout */
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+/* While an equation can scroll, its edge fades out on the side(s) with more to
+   see. Driven by the scroll position; browsers without scroll-driven
+   animations show the scrollbar only. */
+@property --math-fade-left {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --math-fade-right {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes mathScrollFade {
+  0% { --math-fade-left: 0px; --math-fade-right: 28px; }
+  10% { --math-fade-left: 28px; }
+  90% { --math-fade-right: 28px; }
+  100% { --math-fade-left: 28px; --math-fade-right: 0px; }
+}
+@supports (animation-timeline: scroll()) {
+  .bubble :global(.katex-display),
+  .reasoning :global(.katex-display) {
+    animation: mathScrollFade 1ms linear both;
+    animation-timeline: scroll(self inline);
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--math-fade-left), #000 calc(100% - var(--math-fade-right)), transparent);
+            mask-image: linear-gradient(to right, transparent, #000 var(--math-fade-left), #000 calc(100% - var(--math-fade-right)), transparent);
+  }
+}
+/* Keep the equation on a single visual line and let it exceed the wrapper width */
+.bubble :global(.katex-display) > :global(.katex) {
+  display: inline-block;
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+/* Also neutralize wrap rules on inner spans generated by KaTeX */
+.bubble :global(.katex-display) > :global(.katex) * {
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+@media (max-width: 1024px) {
+  /* Prevent horizontal growth of the page due to wide content */
+  .messages { overflow-x: hidden; }
+
+  /* Allow bubbles to shrink within the flex row */
+  .messageRow .bubble { min-width: 0; }
+}
+
+/* ===== Code block header (language + copy) ===== */
+
+.codeBlockWrapper {
+  position: relative;
+}
+
+/* Header bar pinned to the top of the code block area */
+.codeHeader {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 12px 12px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+  pointer-events: none; /* prevent blocking selection/scroll */
+}
+
+/* Make inner controls clickable while header itself doesn't block selection */
+.codeHeaderLeft,
+.codeHeaderRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.codeLanguage {
+  text-transform: lowercase;
+  letter-spacing: 0.02em;
+}
+
+.copyLabel {
+  color: var(--muted);
+}
+
+/* Provide space so the header doesn't overlap code content */
+.codeBlockWrapper pre {
+  padding-top: 32px;  /* room for the header row */
+}
+
+/* Copy icon button inside the header (no background/circle) */
+.copyCodeBtn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  width: auto;
+  height: auto;
+  cursor: pointer;
+  line-height: 0;
+  opacity: 0.8;
+  transition: opacity 0.12s ease;
+}
+
+/* ===== Copy button for entire assistant message ===== */
+
+/* Its icon lines up with the reply text (the bubble's 12px padding) */
+.messageCopyBtn {
+  position: absolute;
+  left: 4px;
+  bottom: 0px;
+  background: transparent;
+  border: none;
+  padding: 8px;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity 0.12s ease;
+  z-index: 5;
+}
+
+.copyCodeBtn:hover,
+.copyCodeBtn:focus-visible,
+.messageCopyBtn:hover,
+.messageCopyBtn:focus-visible {
+  opacity: 1;
+  outline: none;
+}
+
+/* Shrink and invert the SVG to white */
+.copyCodeBtn img,
+.messageCopyBtn img {
+  width: 14px;
+  height: 14px;
+  filter: invert(1);
+  display: block;
+}
+
+/* ===== A reply as a timeline (Reply.tsx) ===== */
+
+/* Its parts: each text the model wrote, and the thinking between them. A dot
+   marks each part, coloured by what the model did in it, and a line joins the
+   dots. --dot-x is where they are across, --dot-y how far down a part its dot
+   is: on the middle of its first line. */
+.timeline {
+  --dot-x: 4.5px;
+  --timeline-line: color-mix(in srgb, var(--muted) 28%, transparent);
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+}
+/* One grid row, which can fold away (.chained). No minimum, or a folded row
+   keeps its content's padding. Nor for its column, or a long line that does
+   not wrap (a tool's label in the status line) widens the part past the page. */
+.part {
+  --dot-y: 22px;
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: 8px;
+}
+.textPart { --dot-y: 21.5px; }
+
+/* Each part draws the line through its own height, from the first dot to the last */
+.part::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--dot-x) - 0.5px);
+  width: 1px;
+  background: var(--timeline-line);
+}
+.part:first-child::before { top: var(--dot-y); }
+.part:last-child::before { bottom: auto; height: var(--dot-y); }
+.part:only-child::before { display: none; }
+
+/* A ring of the page's colour keeps the line clear of the dot */
+.dot {
+  position: absolute;
+  top: calc(var(--dot-y) - 3.5px);
+  left: calc(var(--dot-x) - 3.5px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px var(--bg);
+}
+/* White: the model wrote to the user. Grey: it only reasoned. Blue: it used
+   tools. Amber: a tool call failed or its result was withheld. */
+.dotText { color: color-mix(in srgb, var(--text) 85%, var(--muted)); }
+.dotThinking { color: color-mix(in srgb, var(--muted) 75%, var(--bg)); }
+.dotTools { color: color-mix(in srgb, var(--accent) 80%, var(--bg)); }
+.dotIssue { color: var(--amber); }
+/* The text that is coming in */
+.dotLive { animation: toolPulse 1.2s ease-in-out infinite; }
+
+/* What the model is doing now: the status line's icon takes the dot's place */
+.livePart .status > :first-child {
+  position: absolute;
+  top: var(--dot-y);
+  left: var(--dot-x);
+  translate: -50% -50%;
+  margin: 0;
+}
+.livePart:last-child::before { height: calc(var(--dot-y) - 10px); }
+
+/* Once the reply is over, the parts before its last text fold away behind one
+   toggle (the chain), each by shrinking its one grid row. The line through
+   them stays, so that it joins the chain's dot to the last text's. */
+.chained { transition: grid-template-rows 0.35s ease; }
+.chained > * { transition: opacity 0.35s ease; }
+.chained > :not(.dot) {
+  min-height: 0;
+  overflow: clip;
+}
+.chained.folded { grid-template-rows: minmax(0, 0fr); }
+.chained.folded > * {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.35s ease, visibility 0s 0.35s;
+}
+
+/* The text of a part; the room for the copy button is below the last one (.replyEnd) */
+.messageRow.bot .part .bubble { padding-bottom: 0; }
+
+/* Below the parts, in line with their text: the files the agent made, and the copy button */
+.messageRow.bot .replyEnd {
+  margin-left: 8px;
+  padding-top: 0;
+}
+.messageRow.bot .replyEnd .fileCards:first-child { margin-top: 12px; }
+
+/* In a message of the user */
+.bubble .commandTag {
+  display: inline-block;
+  background: #1d2f55;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 65%, transparent);
+  color: #fff;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  line-height: 1.6;
+}
+
+/* A user message with files: the files above its bubble, both at the right */
+.messageRow.user.withFiles { flex-direction: column; align-items: flex-end; gap: 6px; }
+
+.fileCards {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+}
+.messageRow.user .fileCards { justify-content: flex-end; }
+/* As much room below the cards, down to the copy button, as above them, up to the text */
+.bubble .fileCards { margin: 12px 0 8px; }
+.bubble .fileCards:first-child { margin-top: 0; }
+
+.fileCard,
+.fileImageCaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.fileCard {
+  max-width: min(320px, 100%);
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  line-height: 1.3;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.bubble a.fileCard,
+.bubble a.fileImageCaption { color: var(--text); text-decoration: none; }
+.fileCard:hover,
+.fileCard:focus-visible { background: var(--surface-hover); border-color: var(--muted); outline: none; }
+
+.fileTypeIcon { flex: none; color: var(--link); }
+
+.fileText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fileName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.fileMeta { color: var(--muted); font-size: 12px; }
+.fileDownload { flex: none; color: var(--muted); }
+.fileCard:hover .fileDownload,
+.fileImageCaption:hover .fileDownload { color: var(--text); }
+
+/* A card of text or code (FileCards.tsx): two links that fill it, as the card
+   above looks. A click shows the file in the sandbox panel, one on its
+   download icon downloads it. */
+.fileCardSplit { padding: 0; gap: 0; }
+.fileOpen,
+.fileGet {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  color: inherit;
+  text-decoration: none;
+}
+.fileOpen { gap: 10px; min-width: 0; padding: 8px 0 8px 12px; }
+.fileGet { flex: none; padding: 8px 10px; }
+.bubble .fileCardSplit a { color: var(--text); text-decoration: none; outline: none; }
+.fileCardSplit:has(:focus-visible) { background: var(--surface-hover); border-color: var(--muted); }
+.fileCardSplit:hover .fileDownload { color: var(--muted); }
+.fileGet:hover .fileDownload,
+.fileGet:focus-visible .fileDownload { color: var(--text); }
+
+.fileImage {
+  margin: 0;
+  max-width: min(320px, 100%);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.fileImage img {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+  margin: 0 auto;
+}
+.fileImageCaption {
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+}
+.fileImageCaption:hover,
+.fileImageCaption:focus-visible { background: var(--surface-hover); outline: none; }
+.fileImageCaption .fileName { font-size: 13px; }
+
+/* An HTML artifact: its page in a sandboxed frame, with buttons that open it full size and download it */
+.fileFrame { width: min(560px, 100%); max-width: 100%; }
+.fileFrameView {
+  display: block;
+  width: 100%;
+  height: 320px;
+  border: 0;
+  background: #fff;
+}
+.fileFrame .fileImageCaption:hover { background: none; }
+.fileActions { display: inline-flex; align-items: center; gap: 12px; flex: none; }
+.fileActions a { display: inline-flex; padding: 2px; border-radius: 4px; }
+.fileActions a:hover .fileDownload,
+.fileActions a:focus-visible .fileDownload { color: var(--text); }
+.fileActions a:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+
+/* The bubble of a text with a carousel takes the width, so that the carousel has one to scroll in */
+.bubble:has([data-carousel]) { width: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chained,
+  .chained > *,
+  .chained.folded > * { transition: none; }
+}

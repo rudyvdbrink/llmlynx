@@ -1,7 +1,7 @@
 // Replies that wait for the user's choice: about flagged content from the
 // internet ("flagged": remove it and continue, or mark it fine), or, in a
 // tainted chat, about running code ("approval": run it, or go on without). A pause
-// lives as long as the reply it belongs to runs (see server/chat/jobs.ts),
+// lives as long as the reply it belongs to runs (see server/chat/runtime/jobs.ts),
 // also while nobody watches it. It ends as "stop" when the reply is stopped.
 // When nobody answers in time, one about flagged content ends as "timeout"
 // (the reply goes on without it), and one about running code as "stop". Only

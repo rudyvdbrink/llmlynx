@@ -1,7 +1,8 @@
 // Tests of reverse_image_search_by_url: the call it makes on mcp-searxng and what the model gets back.
 
 import { describe, expect, it } from "vitest";
-import { getToolDefinition, type ToolDefinition } from "./definitions";
+import { toolIcon } from "@/lib/agentTools";
+import { TOOL_DEFINITIONS, getToolDefinition, type ToolDefinition } from "./definitions";
 
 const tool = getToolDefinition("reverse_image_search_by_url") as ToolDefinition & {
   toMcpCall: NonNullable<ToolDefinition["toMcpCall"]>;
@@ -53,4 +54,8 @@ describe("reverse_image_search_by_url", () => {
     expect(tool.label({ url: "https://www.example.com/img/cat.jpg" }, "done")).toBe("Searched the web for copies of example.com/img/cat.jpg");
     expect(tool.label({}, "error")).toBe("Could not search the web for copies of an image");
   });
+});
+
+it("gives every tool the same icon during streaming and when reopening a chat", () => {
+  for (const def of TOOL_DEFINITIONS) expect(def.icon, def.name).toBe(toolIcon(def.name));
 });

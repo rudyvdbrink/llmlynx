@@ -5,7 +5,6 @@
 // view shows as a card below the reply. See definitions.ts for what a tool
 // definition is.
 
-import { AGENT_TOOL_INFO } from "@/lib/agentTools";
 import { baseName, cleanFilePath, extensionOf, fileKind, isCode, MAX_FILE_BYTES, mimeTypeOf } from "@/lib/files";
 import { fileText, MAX_RENDERED_PAGES, prepareImage, renderPdfPages, serverError } from "@/server/files/convert";
 import { sniffType } from "@/server/files/sniff";
@@ -25,7 +24,7 @@ import { checkFileRead } from "@/server/security/engine";
 import { checkStart, listError, shorten, toInteger, toList } from "./args";
 import { EDITS_EXAMPLE, editProblem, missingPath } from "./codeTools";
 import { getToolServer } from "./config";
-import type { Args, ToolCallContext, ToolDefinition, ToolResult, ToolState } from "./definitions";
+import type { Args, ToolCallContext, ToolSpec, ToolResult, ToolState } from "./definitions";
 import { callMcpTool } from "./mcp";
 
 const DOCUMENT_EXTENSIONS = ["docx", "pdf", "pptx"];
@@ -238,10 +237,9 @@ async function readPart(file: ConversationFile, text: string, ctx: ToolCallConte
   return "blocked" in checked ? checked.blocked : shown(checked.text);
 }
 
-export const FILE_TOOLS: ToolDefinition[] = [
+export const FILE_TOOLS: ToolSpec[] = [
   {
     name: "read_file",
-    icon: AGENT_TOOL_INFO.read_file.icon,
     description:
       "Read a file of this conversation as text: one the user attached or one you created. Long files come in parts; " +
       "the result says where the next part starts. Read text and code files by lines with start_line and end_line, " +
@@ -306,7 +304,6 @@ export const FILE_TOOLS: ToolDefinition[] = [
   },
   {
     name: "view_pdf_pages",
-    icon: AGENT_TOOL_INFO.view_pdf_pages.icon,
     description:
       `Look at pages of a PDF of this conversation as images: for scanned pages, charts, pictures or layout. ` +
       `At most ${MAX_RENDERED_PAGES} pages per call.`,
@@ -349,7 +346,6 @@ export const FILE_TOOLS: ToolDefinition[] = [
   },
   {
     name: "view_image",
-    icon: "file",
     description:
       "Look at an image file of this conversation (PNG, JPEG, WebP or GIF), such as one you downloaded, one code " +
       "made or one the user attached. Large images come smaller.",
@@ -368,7 +364,6 @@ export const FILE_TOOLS: ToolDefinition[] = [
   },
   {
     name: "create_file",
-    icon: AGENT_TOOL_INFO.create_file.icon,
     description:
       "Create a text file for the user to download: plain text, markdown, CSV, JSON, HTML, SVG or code " +
       "(Python, JavaScript, Go and so on). The extension of the name sets the type. The user gets the file " +
@@ -410,7 +405,6 @@ export const FILE_TOOLS: ToolDefinition[] = [
   },
   {
     name: "edit_file",
-    icon: AGENT_TOOL_INFO.edit_file.icon,
     description:
       "Change a file of this conversation and give the user the new version, as a file card below your reply (a code " +
       "file only when you share it with share_file). " +
@@ -515,7 +509,6 @@ export const FILE_TOOLS: ToolDefinition[] = [
   },
   {
     name: "create_document",
-    icon: AGENT_TOOL_INFO.create_document.icon,
     description:
       "Create a Word document (.docx), a PDF (.pdf) or a PowerPoint presentation (.pptx) from markdown, for the " +
       "user to download. The extension of the name sets the type. Headings, lists, tables, bold and italic, " +
@@ -555,7 +548,6 @@ export const FILE_TOOLS: ToolDefinition[] = [
   },
   {
     name: "create_spreadsheet",
-    icon: AGENT_TOOL_INFO.create_spreadsheet.icon,
     description:
       "Create an Excel workbook (.xlsx) for the user to download. Give each sheet's rows as lists of cells; the " +
       "first row is the header. Numbers become numbers, and text that starts with = is a formula, such as " +

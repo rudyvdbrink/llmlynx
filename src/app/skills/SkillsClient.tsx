@@ -1,16 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { CheckIcon, PencilIcon, SkillsIcon, SlashIcon, TrashIcon } from "@/components/icons";
 import form from "@/components/Form.module.css";
 import ModelPicker from "@/components/sidebar/ModelPicker";
-import { useConversationList } from "@/hooks/useConversationList";
-import { DEFAULT_SELECTION } from "@/lib/selection";
+import { useSettingsSidebar } from "@/hooks/useSettingsSidebar";
 import { MAX_SKILL_BODY, MAX_SKILL_COMMAND, MAX_SKILL_DESCRIPTION, MAX_SKILL_NAME } from "@/lib/skills";
 import type { SessionUser, SkillDetail, SkillSummary } from "@/lib/types";
-import chatStyles from "../chat/Chat.module.css";
+import column from "@/components/PageColumn.module.css";
 import styles from "../agents/Agents.module.css";
 
 // How long the check mark stays after saving
@@ -52,13 +50,7 @@ export default function SkillsClient({
   initialSkillId: string | null;
   backHref: string;
 }) {
-  const router = useRouter();
-
-  // Sidebar state (auth ensured by server)
-  const conversationList = useConversationList();
-  const [sidebarSelection, setSidebarSelection] = useState(initialSelection ?? DEFAULT_SELECTION);
-  const goToChat = () => router.push("/chat");
-  const openInChat = (id: string) => router.push(`/chat?conversation=${encodeURIComponent(id)}`);
+  const sidebar = useSettingsSidebar(initialUser, initialSelection);
 
   const [skills, setSkills] = useState(initialSkills);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -149,20 +141,8 @@ export default function SkillsClient({
   const editing = !!skillId;
 
   return (
-    <AppShell
-      sidebar={{
-        user: initialUser,
-        model: sidebarSelection,
-        onChangeModel: setSidebarSelection,
-        modelDisabled: false,
-        conversationList,
-        activeConversationId: null,
-        onNewConversation: goToChat,
-        onOpenConversation: openInChat,
-        agentsHref: backHref,
-      }}
-    >
-      <div className={`${chatStyles.chatArea} ${styles.agentsArea}`}>
+    <AppShell sidebar={{ ...sidebar, agentsHref: backHref }}>
+      <div className={`${column.pageColumn} ${styles.agentsArea}`}>
         <section className={styles.headerRow}>
           <ModelPicker
             look="field"

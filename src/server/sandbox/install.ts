@@ -8,7 +8,7 @@
 // the call (see checkAfterCall).
 
 import { prisma } from "@/server/db/prisma";
-import { conversationFiles, fileData, findFile } from "@/server/files/store";
+import { currentFiles, fileData, findFile } from "@/server/files/store";
 import { toList } from "@/server/tools/args";
 import type { Args, ToolCallContext, ToolResult } from "@/server/tools/definitions";
 import { chatLocks, installInSandbox, type Ecosystem } from "./code";
@@ -111,7 +111,7 @@ async function requestedSpecs(ecosystem: Ecosystem, args: Args, ctx: ToolCallCon
       ? args.packages.split(/[\s,]+/).filter(Boolean)
       : [];
   if (typeof args.file === "string" && args.file.trim()) {
-    const files = await conversationFiles(ctx.conversationId);
+    const files = await currentFiles(ctx.conversationId);
     const file = findFile(files, args.file);
     if (!file) return { error: `There is no file named ${args.file.trim()} in the sandbox.` };
     const fromFile = specsFromFile(ecosystem, file.name, (await fileData(file.id)).toString("utf8"));

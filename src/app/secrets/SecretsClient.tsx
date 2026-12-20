@@ -1,12 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
-import { useConversationList } from "@/hooks/useConversationList";
-import { DEFAULT_SELECTION } from "@/lib/selection";
+import { useSettingsSidebar } from "@/hooks/useSettingsSidebar";
 import type { SecretSummary, SessionUser } from "@/lib/types";
-import chatStyles from "../chat/Chat.module.css";
+import column from "@/components/PageColumn.module.css";
 import styles from "../account/Account.module.css";
 import SecretsCard from "./SecretsCard";
 
@@ -20,25 +17,11 @@ export default function SecretsClient({
   initialSelection: string | null;
   initialSecrets: SecretSummary[];
 }) {
-  const router = useRouter();
-
-  // Sidebar state (auth ensured by server)
-  const conversationList = useConversationList();
-  const [sidebarSelection, setSidebarSelection] = useState(initialSelection ?? DEFAULT_SELECTION);
+  const sidebar = useSettingsSidebar(user, initialSelection);
 
   return (
-    <AppShell
-      sidebar={{
-        user,
-        model: sidebarSelection,
-        onChangeModel: setSidebarSelection,
-        conversationList,
-        activeConversationId: null,
-        onNewConversation: () => router.push("/chat"),
-        onOpenConversation: (id) => router.push(`/chat?conversation=${encodeURIComponent(id)}`),
-      }}
-    >
-      <div className={`${chatStyles.chatArea} ${styles.accountArea}`}>
+    <AppShell sidebar={sidebar}>
+      <div className={`${column.pageColumn} ${styles.accountArea}`}>
         <p className={styles.help}>
           Your agents can fill these into web pages without ever seeing them. They are stored encrypted.
         </p>

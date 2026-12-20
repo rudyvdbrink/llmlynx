@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/auth/session";
-import { getModelInfo } from "@/server/chat/models";
+import { getModelInfo } from "@/server/chat/providers/models";
 import { receiveUpload } from "@/server/files/uploads";
 import { jsonError } from "@/server/http";
 import { checkRateLimit } from "@/server/limits/rateLimit";

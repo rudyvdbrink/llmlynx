@@ -1,4 +1,4 @@
-import styles from "../Chat.module.css";
+import styles from "../Composer.module.css";
 import type { ContextFill } from "@/lib/types";
 
 // The ring in the composer's button: about as tall as the paperclip in the attach button next to it
@@ -15,7 +15,7 @@ export function contextShare(context: ContextFill | null): number | null {
 /**
  * How full the model's context window is: a ring that fills clockwise from
  * the top, by the share of the window the last request and its reply took
- * (see server/chat/budget.ts; older steps of the conversation are cleared or
+ * (see server/chat/context/budget.ts; older steps of the conversation are cleared or
  * summarised before it is full). Empty while the share is not known. Drawn
  * only: what it means is said by the control around it (see EffortPopover.tsx).
  */

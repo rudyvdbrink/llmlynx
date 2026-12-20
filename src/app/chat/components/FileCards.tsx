@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import styles from "../Chat.module.css";
+import styles from "../Messages.module.css";
 import ImageViewer, { type ViewerImage } from "./ImageViewer";
 import { CodeFileIcon, DownloadIcon, ExternalLinkIcon, FileIcon, ImageIcon, SheetIcon, SlidesIcon } from "@/components/icons";
 import { attachmentUrl, baseName, extensionOf, fileKind, formatSize, isHtml, isInlineImage, isSvg, typeLabel, type FileCard } from "@/lib/files";

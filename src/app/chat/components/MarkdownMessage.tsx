@@ -8,7 +8,7 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
 import tableStyles from "../Table.module.css";
-import chatStyles from "../Chat.module.css";
+import chatStyles from "../Messages.module.css";
 import CopyButton from "./CopyButton";
 import ImageFigure from "./ImageFigure";
 import rehypeCommandChips from "./commandChips";

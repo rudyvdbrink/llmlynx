@@ -1,7 +1,7 @@
 "use client";
 
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import styles from "../Chat.module.css";
+import styles from "../Images.module.css";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
 import type { FileCard } from "@/lib/files";
 import { ImageButton, ImagePlaceholder, imageSrc } from "./ReplyImages";
@@ -61,7 +61,7 @@ export default function Carousel({ items }: { items: CarouselItem[] }) {
   }, [current]);
 
   return (
-    <figure className={styles.carousel} role="region" aria-roledescription="carousel" aria-label="Images" onKeyDown={onKeyDown}>
+    <figure data-carousel className={styles.carousel} role="region" aria-roledescription="carousel" aria-label="Images" onKeyDown={onKeyDown}>
       <div
         ref={track}
         className={styles.carouselTrack}

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/auth/session";
-import { emitUserEvent } from "@/server/chat/events";
+import { emitUserEvent } from "@/server/chat/runtime/events";
 import { jsonError, optionalString, readJsonObject } from "@/server/http";
 import { userRedactor } from "@/server/userSecrets";
 

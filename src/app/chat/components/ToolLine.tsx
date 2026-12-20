@@ -1,24 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import styles from "../Chat.module.css";
-import { CheckIcon, ChevronRightIcon, FileIcon, GitBranchIcon, GlobeIcon, PackageIcon, SpannerIcon, TerminalIcon, WarningIcon } from "@/components/icons";
-import type { ToolIcon } from "@/lib/agentTools";
+import styles from "../Timeline.module.css";
+import messagesStyles from "../Messages.module.css";
+import { CheckIcon, ChevronRightIcon, WarningIcon } from "@/components/icons";
+import { ToolStepIcon } from "@/components/ToolStepIcon";
 import { attachmentUrl } from "@/lib/files";
 import type { ApprovalDecision, PauseDecision, StepSecurity, ToolStep } from "@/lib/types";
-
-/**
- * The icon of a tool step: a globe for the web tools, a file for the file
- * tools, a terminal for running code, a package for installing packages, a
- * spanner for the rest.
- */
-export function ToolStepIcon({ icon, className }: { icon: ToolIcon; className?: string }) {
-  if (icon === "globe") return <GlobeIcon className={className} />;
-  if (icon === "code") return <TerminalIcon className={className} />;
-  if (icon === "package") return <PackageIcon className={className} />;
-  if (icon === "git") return <GitBranchIcon className={className} />;
-  return icon === "file" ? <FileIcon className={className} /> : <SpannerIcon className={className} />;
-}
 
 /** What the user is asked before a call in a chat with flagged text: running code, unless the tool does something else. */
 const ASKS: Record<string, { question: string; detail: string; yes: string; no: string }> = {
@@ -142,7 +130,7 @@ export default function ToolLine({ step }: { step: ToolStep }) {
       </span>
       {step.attachmentId && (
         <a
-          className={styles.toolShot}
+          className={`${styles.toolShot} ${messagesStyles.screenshot}`}
           href={attachmentUrl(step.attachmentId)}
           target="_blank"
           rel="noopener"

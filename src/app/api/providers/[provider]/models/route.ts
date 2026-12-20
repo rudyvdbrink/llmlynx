@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/server/auth/session";
-import { listProviderModels } from "@/server/chat/models";
+import { listProviderModels } from "@/server/chat/providers/models";
 import { jsonError } from "@/server/http";
 import { isProviderId, PROVIDER_LABELS } from "@/lib/providers";
 
