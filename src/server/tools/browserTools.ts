@@ -12,13 +12,12 @@
 // other way with browser_upload: each is sent to the server as it is, then
 // given to the page. See definitions.ts for what a tool definition is.
 
-import { AGENT_TOOL_INFO } from "@/lib/agentTools";
 import { baseName } from "@/lib/files";
-import { conversationFiles, fileData, findFile, type ConversationFile } from "@/server/files/store";
+import { currentFiles, fileData, findFile, type FileMetadata } from "@/server/files/store";
 import { serverError, storeDownload } from "@/server/sandbox/webFetch";
 import { checkStart, checkUrl, shortUrl, shorten, urlParameter } from "./args";
 import { getToolServer } from "./config";
-import type { Args, ToolCallContext, ToolDefinition, ToolResult, ToolState } from "./definitions";
+import type { Args, ToolCallContext, ToolSpec, ToolResult, ToolState } from "./definitions";
 import { callMcpTool, putToolFile, type ToolFile } from "./mcp";
 
 // Images a model may get and the chat view may show; the browser server sends JPEG
@@ -116,8 +115,8 @@ export function uploadNames(args: Args): string[] {
 async function upload(args: Args, ctx: ToolCallContext): Promise<ToolResult> {
   const wanted = uploadNames(args);
   if (!wanted.length) return failure("files is required: the names of the files of this conversation to attach.");
-  const files = await conversationFiles(ctx.conversationId);
-  const chosen: ConversationFile[] = [];
+  const files = await currentFiles(ctx.conversationId);
+  const chosen: FileMetadata[] = [];
   const missing: string[] = [];
   for (const name of wanted) {
     const file = findFile(files, name);
@@ -157,10 +156,9 @@ const elementParameter = (what: string) => ({
   description: `${what}, in words from its line in the snapshot, such as its name or text`,
 });
 
-export const BROWSER_TOOLS: ToolDefinition[] = [
+export const BROWSER_TOOLS: ToolSpec[] = [
   {
     name: "browser_open",
-    icon: AGENT_TOOL_INFO.browser.icon,
     description:
       "Open a web page in this chat's own real browser, which keeps its cookies and logins. Use it for pages that " +
       "need JavaScript, a login, clicking or typing, or that refuse web_read. " +
@@ -184,7 +182,6 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "browser_snapshot",
-    icon: AGENT_TOOL_INFO.browser.icon,
     description: "A fresh snapshot of the page open in the browser. " + SNAPSHOT,
     parameters: { type: "object", properties: {}, required: [] },
     server: "browser",
@@ -196,7 +193,6 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "browser_click",
-    icon: AGENT_TOOL_INFO.browser.icon,
     description:
       "Click an element of the open page and wait for the page to settle. Give its ref from the snapshot and, as " +
       "element, the words its line shows, such as its name: a ref that does not show them is not clicked. Something " +
@@ -229,7 +225,6 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "browser_type",
-    icon: AGENT_TOOL_INFO.browser.icon,
     description:
       "Type text into a field of the open page by its ref, replacing what it holds, or pick an option of a list by " +
       "its text. Give as element the field's words from its snapshot line, such as its name: a ref that does not show " +
@@ -265,7 +260,6 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "load_secret",
-    icon: AGENT_TOOL_INFO.browser.icon,
     description:
       "Fill one of the user's secrets, such as a password, into a field of the open page, replacing what it holds. " +
       "Give the secret's handle, the field's ref and, as element, the field's words from its snapshot line. You never " +
@@ -308,7 +302,6 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "browser_key",
-    icon: AGENT_TOOL_INFO.browser.icon,
     description: `Press a key on the open page: ${KEYS.join(", ")}. Returns a new snapshot.`,
     parameters: {
       type: "object",
@@ -332,7 +325,6 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "browser_scroll",
-    icon: AGENT_TOOL_INFO.browser.icon,
     description:
       "Scroll the open page one screen down or up, so that content which loads on scroll appears. Returns a " +
       "snapshot of what is visible now.",
@@ -354,7 +346,6 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "browser_read",
-    icon: AGENT_TOOL_INFO.browser.icon,
     description:
       "Read the text of the open page from top to bottom, with its links, as web_read would: for long articles. " +
       "Long pages come in parts; the result says which start to use for the next part.",
@@ -378,7 +369,6 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "browser_screenshot",
-    icon: AGENT_TOOL_INFO.browser_screenshot.icon,
     description:
       "Look at a screenshot of the screen the browser shows now. Use it when the layout, images or charts of the " +
       "open page matter. Scroll with browser_scroll to see further down.",
@@ -392,7 +382,6 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "browser_click_point",
-    icon: AGENT_TOOL_INFO.browser_screenshot.icon,
     description:
       "Click a point of the page, in the pixels of the last screenshot, for what the snapshot has no ref for, such " +
       "as a map or a canvas. Use browser_click for anything with a ref. Returns a new snapshot.",
@@ -420,7 +409,6 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "browser_back",
-    icon: AGENT_TOOL_INFO.browser.icon,
     description: "Go back to the previous page in the browser. Returns a new snapshot.",
     parameters: { type: "object", properties: {}, required: [] },
     server: "browser",
@@ -432,7 +420,6 @@ export const BROWSER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "browser_upload",
-    icon: AGENT_TOOL_INFO.browser.icon,
     description:
       "Attach files of this conversation to the open page, such as to an email or a form, as if they were picked on a " +
       "computer. Give their names, and the ref of the page's button or field for attaching files, with its words as " +

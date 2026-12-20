@@ -5,7 +5,7 @@
 
 import { createContext, useContext, type ComponentProps } from "react";
 import type { ExtraProps } from "react-markdown";
-import styles from "../Chat.module.css";
+import styles from "../Images.module.css";
 import ImageLink from "./ImageLink";
 import { attachmentUrl, baseName, type FileCard, type ImageSize } from "@/lib/files";
 import { isWebRef } from "@/lib/inlineImages";

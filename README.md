@@ -145,6 +145,10 @@ All tools and guards run in their own containers:
 
 ---
 
+## Development
+
+See [How a chat message travels through LLMLYNX](src/server/chat/README.md) for the code layout, message lifecycle and test commands.
+
 ## 📄 License
 
 The author retains full copyright. You are free to use and enjoy it, but you need permission to modify or adapt code. 

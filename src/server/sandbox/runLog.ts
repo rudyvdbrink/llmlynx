@@ -10,7 +10,7 @@ import { prisma } from "@/server/db/prisma";
 import { excerpt, numbered, sourceLines } from "@/server/files/source";
 import { checkAfterCall } from "@/server/security/engine";
 import { toInteger } from "@/server/tools/args";
-import type { Args, ToolCallContext, ToolDefinition, ToolResult } from "@/server/tools/definitions";
+import type { Args, ToolCallContext, ToolSpec, ToolResult } from "@/server/tools/definitions";
 
 const failure = (text: string): ToolResult => ({ text: `Error: ${text}`, images: [], files: [], error: true });
 const success = (text: string): ToolResult => ({ text, images: [], files: [], error: false });
@@ -55,7 +55,7 @@ function pageOf(lines: string[], first: number, last: number, budget: number): {
  * `start_line` to `end_line`, or the lines that hold `find`. `def` is the
  * tool, for the scan of what it returns.
  */
-export async function readRunLog(def: ToolDefinition, args: Args, ctx: ToolCallContext): Promise<ToolResult> {
+export async function readRunLog(def: ToolSpec, args: Args, ctx: ToolCallContext): Promise<ToolResult> {
   const id = typeof args.run === "string" ? args.run.trim() : "";
   if (!id) return failure("run is required: the run's id, as run_code's result gives it (run: run-...).");
   const run = await prisma.sandboxRun.findFirst({ where: { id, conversationId: ctx.conversationId } });

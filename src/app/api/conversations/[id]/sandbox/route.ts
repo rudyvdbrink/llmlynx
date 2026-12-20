@@ -3,7 +3,7 @@ import { prisma } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/auth/session";
 import { jsonError } from "@/server/http";
 import { sandboxHistory } from "@/server/files/store";
-import { taskNotes } from "@/server/chat/memory";
+import { taskNotes } from "@/server/chat/context/memory";
 import { MAX_SANDBOX_BYTES } from "@/lib/files";
 import type { SandboxView } from "@/lib/sandbox";
 

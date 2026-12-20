@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/server/db/prisma";
-import { createAssistantReply } from "@/server/chat/conversation";
+import { createAssistantReply } from "@/server/chat/persistence/reply";
 import { lineDiff } from "@/server/files/diff";
 import { pathMatcher } from "@/server/files/source";
 import { contentVersion, conversationFiles, fileData, sandboxHistory } from "@/server/files/store";

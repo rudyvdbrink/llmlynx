@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/server/db/prisma";
-import { createAssistantReply } from "@/server/chat/conversation";
+import { createAssistantReply } from "@/server/chat/persistence/reply";
 import { conversationFiles } from "@/server/files/store";
 import { createAuditLog } from "@/server/security/audit";
 import { createSecurityContext } from "@/server/security/context";

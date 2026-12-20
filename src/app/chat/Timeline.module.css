@@ -1,0 +1,399 @@
+/* ===== Thinking: what the model does between the texts of its reply ===== */
+
+/* As wide as a reply can be, lined up with the reply text */
+.thinking {
+  align-self: stretch;
+  padding: 10px 34px 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.thinkingStatus,
+.thinkingToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+/* Takes taps a little past its chevron and label, without taking up more room */
+.thinkingToggle {
+  min-height: 36px;
+  margin: -6px -8px;
+  padding: 6px 8px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: color 0.12s ease;
+}
+.thinkingToggle:hover,
+.thinkingToggle:focus-visible {
+  color: var(--text);
+  outline: none;
+}
+
+/* The chevron's stroke fills the middle third of its 16px box. Trimming the
+   rest puts the stroke on the reply's left edge and the gap right after it.
+   It turns about a point that keeps it within a pixel of that edge and clear
+   of the label. */
+.thinkingChevron {
+  flex: none;
+  margin: 0 calc(-16px / 3);
+  transform-origin: 8.5px 8.5px;
+  transition: transform 0.2s ease;
+}
+.thinkingToggle[aria-expanded="true"] .thinkingChevron { transform: rotate(90deg); }
+
+/* ===== Tool calls: in the status line, and in the trace (ToolLine.tsx) ===== */
+
+/* A long label is cut off rather than wrapping the status line */
+.thinkingStatus { max-width: 100%; }
+
+/* In the messages' place while a conversation is being opened: only shows when that takes a moment */
+.opening { animation: openingAppear 0s linear 300ms both; }
+@keyframes openingAppear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* A tool call between the reasoning: icon, label, and a screenshot's thumbnail
+   below the label. A little brighter than the reasoning, as a marker in it. */
+.toolStep {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+  min-height: 22px;
+  margin: 0.25em 0 0.6em;
+  color: color-mix(in srgb, var(--text) 75%, var(--muted));
+}
+.thinkingText > .toolStep:first-child { margin-top: 0; }
+/* Not the whole step: a notice below a failed call (.toolNotice) keeps its full strength */
+.toolStepFailed > .toolIcon,
+.toolStepFailed > .toolLabel,
+.toolStepFailed > .toolShot { opacity: 0.6; }
+
+/* In the spinner's place, and as tall as its box */
+.toolIcon { flex: none; }
+.toolIconRunning { animation: toolPulse 1.2s ease-in-out infinite; }
+@keyframes toolPulse {
+  50% { opacity: 0.35; }
+}
+
+.toolLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolShot {
+  grid-column: 2;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 4px 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  transition: border-color 0.12s ease;
+}
+.toolShot:hover,
+.toolShot:focus-visible {
+  border-color: var(--muted);
+  outline: none;
+}
+.toolShot img {
+  display: block;
+  width: 200px;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Folds open and shut by growing or shrinking its one grid row */
+.thinkingPanel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition: grid-template-rows 0.35s ease, opacity 0.35s ease, visibility 0s 0.35s;
+}
+.thinkingPanel.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition: grid-template-rows 0.35s ease, opacity 0.35s ease;
+}
+.thinkingClip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The reasoning scrolls inside a short area. Its scrollbar is hidden unless
+   the user scrolls (.scrolling). */
+@property --thinking-thumb {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+.thinkingText {
+  max-height: min(320px, 40vh);
+  overflow-y: auto;
+  margin-top: 6px;
+  padding-bottom: 2px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  /* The text does not move when it grows long enough to scroll */
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--thinking-thumb) transparent;
+  transition: --thinking-thumb 0.3s ease;
+}
+
+/* Markdown in the reasoning (ReasoningText.tsx): compact, and as quiet as its text */
+.thinkingText p,
+.thinkingText ul,
+.thinkingText ol,
+.thinkingText pre,
+.thinkingText blockquote { margin: 0 0 0.5em; }
+.thinkingText > :last-child,
+.thinkingText li > :last-child { margin-bottom: 0; }
+.thinkingText :is(ul, ol) { padding-left: 1.5em; }
+.thinkingText li > p { margin-bottom: 0.25em; }
+.thinkingText :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0.6em 0 0.3em;
+  font-size: 1em;
+  font-weight: 600;
+}
+.thinkingText > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.thinkingText strong { font-weight: 600; }
+.thinkingText code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+.thinkingText :not(pre) > code {
+  padding: 0.05em 0.35em;
+  border-radius: 4px;
+  background: var(--surface);
+}
+.thinkingText pre {
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: var(--surface);
+  overflow-wrap: normal;
+}
+.thinkingText blockquote {
+  padding-left: 0.8em;
+  border-left: 2px solid var(--border);
+}
+.thinkingText hr {
+  margin: 0.6em 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+/* Math in the reasoning. KaTeX's classes are global. Wide display math, like
+   wide code, scrolls sideways instead of widening the area, fading at its edges
+   like equations in replies; these scrollbars show like the area's. */
+.thinkingText :global(.katex) { overflow-wrap: normal; }
+.thinkingText :global(.katex-display) {
+  margin: 0.25em 0;
+  padding: 0.2em 0 0.35em;
+  overflow-y: hidden;
+}
+.thinkingText :global(.katex-display),
+.thinkingText pre {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--thinking-thumb) transparent;
+  transition: --thinking-thumb 0.3s ease;
+}
+.thinkingText.scrolling :global(.katex-display),
+.thinkingText.scrolling pre { --thinking-thumb: var(--scrollbar); }
+.thinkingText :global(.katex-display)::-webkit-scrollbar,
+.thinkingText pre::-webkit-scrollbar { height: 6px; }
+.thinkingText :global(.katex-display)::-webkit-scrollbar-thumb,
+.thinkingText pre::-webkit-scrollbar-thumb { background: var(--thinking-thumb); border-radius: 999px; }
+.thinkingText.scrolling { --thinking-thumb: var(--scrollbar); }
+.thinkingText::-webkit-scrollbar { width: 6px; }
+.thinkingText::-webkit-scrollbar-thumb { background: var(--thinking-thumb); border-radius: 999px; }
+.thinkingText::-webkit-scrollbar-track { background: transparent; }
+
+/* Text fades out at an edge with more reasoning past it, like equations do */
+@property --thinking-fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --thinking-fade-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes thinkingScrollFade {
+  0% { --thinking-fade-top: 0px; --thinking-fade-bottom: 32px; }
+  10% { --thinking-fade-top: 32px; }
+  90% { --thinking-fade-bottom: 32px; }
+  100% { --thinking-fade-top: 32px; --thinking-fade-bottom: 0px; }
+}
+/* While the reasoning (or flagged text) is long enough to scroll, a scroll
+   that reaches its end stops there instead of moving the page; while it is
+   short, it passes scrolls on. Its scroll timeline is only active while it
+   can scroll. Flagged text in the reasoning passes scrolls on to the
+   reasoning, or a dialog in it could not be scrolled into view. */
+@keyframes containScroll {
+  from, to { overscroll-behavior-y: contain; }
+}
+@supports (animation-timeline: scroll()) {
+  .flaggedText {
+    animation: containScroll linear both;
+    animation-timeline: scroll(self block);
+  }
+  .thinkingText .flaggedText { animation: none; }
+  .thinkingText {
+    animation: thinkingScrollFade 1ms linear both, containScroll 1ms linear both;
+    animation-timeline: scroll(self block);
+    -webkit-mask-image: linear-gradient(transparent, #000 var(--thinking-fade-top), #000 calc(100% - var(--thinking-fade-bottom)), transparent);
+            mask-image: linear-gradient(transparent, #000 var(--thinking-fade-top), #000 calc(100% - var(--thinking-fade-bottom)), transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinkingPanel,
+  .thinkingPanel.open,
+  .thinkingChevron { transition: none; }
+}
+
+/* ===== Security dialog: flagged content from the internet in a tool line
+   (ToolLine.tsx), a warning with two choices. ===== */
+
+.warnIcon { flex: none; color: var(--warning); }
+
+.choices {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.choiceButton {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.choiceButton:hover:not(:disabled) { background: var(--surface-hover); }
+.choiceButton:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+.choiceButton:disabled { opacity: 0.6; cursor: not-allowed; }
+/* The choice that keeps the flagged text away from the model, like the primary buttons of the other pages */
+.choiceSafe { background: #1d2a44; }
+.choiceSafe:hover:not(:disabled) { background: #223152; }
+
+/* In a tool line: below the call's label. With the choices, while the reply waits, it stands out as the dialog. */
+.toolNotice {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 6px 8px;
+  align-items: start;
+  margin: 2px 0 4px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+/* The icon's 16px box next to the first line of the text, which is 18.2px high */
+.toolNotice > .warnIcon { margin-top: 1px; }
+/* Text opened in it (Expandable) brings it into view clear of the trace's fade at the bottom */
+.toolNotice { scroll-margin-bottom: 32px; }
+.toolNotice > .choices { grid-column: 2; }
+.toolNoticeAsking {
+  margin: 6px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warning) 7%, var(--surface));
+  color: var(--text);
+}
+
+/* The text the classifier flagged, behind a chevron like "Show thinking"'s. Plain
+   text in a box that scrolls; links in it are text, so nothing in it loads. */
+.toolNotice > .flagged { grid-column: 2; }
+.flagged {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.flaggedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px -8px;
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  transition: color 0.12s ease;
+}
+.flaggedToggle:hover,
+.flaggedToggle:focus-visible { color: var(--text); outline: none; }
+.flaggedToggle[aria-expanded="true"] .thinkingChevron { transform: rotate(90deg); }
+/* In place of the button that marked flagged text a false positive, as high as it */
+.falsePositive {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  color: var(--muted);
+}
+.falsePositiveCheck { flex: none; color: #22c55e; }
+.flaggedText {
+  display: block;
+  align-self: stretch;
+  max-height: 180px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+
+/* ===== Checkpoints (CheckpointMarker.tsx): where older steps were summarised
+   for the model. A line like a tool call's, with the summary behind a chevron
+   below it, and for the user's own compaction the way to take it back. ===== */
+.checkpointMore {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  margin: 2px 0 4px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.checkpointMore > .flagged { align-self: stretch; }
+/* Why a compaction failed: the text wraps, next to the warning's 16px box */
+.checkpointFailed { align-items: start; }
+.checkpointFailed > .warnIcon { margin-top: 2px; }

@@ -19,19 +19,19 @@ import {
 } from "@/server/files/source";
 import {
   contentVersion,
-  conversationFiles,
+  currentFiles,
   filesData,
   findExactFile,
   isUntrusted,
   staleText,
-  type ConversationFile,
+  type FileMetadata,
   type StaleVersion,
 } from "@/server/files/store";
 import { applyTextEdits, type TextEdit } from "@/server/files/textEdit";
 import { sandboxRoomError } from "@/server/sandbox/room";
 import { checkFileRead } from "@/server/security/engine";
 import { listError, shorten, toList } from "./args";
-import type { Args, ToolCallContext, ToolDefinition, ToolResult, ToolState } from "./definitions";
+import type { Args, ToolCallContext, ToolSpec, ToolResult, ToolState } from "./definitions";
 import type { ToolFile } from "./mcp";
 
 // Files larger than this are not searched; a call reads at most MAX_SCAN_BYTES of files
@@ -51,7 +51,7 @@ const failure = (text: string): ToolResult => ({ text: `Error: ${text}`, images:
 const success = (text: string): ToolResult => ({ text, images: [], files: [], error: false });
 
 /** What the model gets when there is no file at the exact path it gave: files of that name elsewhere, if any. */
-export function missingPath(name: unknown, files: ConversationFile[]): string {
+export function missingPath(name: unknown, files: FileMetadata[]): string {
   if (typeof name !== "string" || !name.trim()) return "file is required: the file's exact path in the sandbox.";
   const wanted = name.trim();
   const base = baseName(wanted.replace(/\\/g, "/")).toLowerCase();
@@ -60,7 +60,7 @@ export function missingPath(name: unknown, files: ConversationFile[]): string {
 }
 
 /** Paths in a stable order: by their characters. */
-const byPath = (a: ConversationFile, b: ConversationFile) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+const byPath = (a: FileMetadata, b: FileMetadata) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
 /** A search's `after`: "path:line" (text) or a path; the line is 0 when there is none. */
 function parseAfter(raw: unknown): { path: string; line: number } | null {
@@ -81,7 +81,7 @@ function searchLabel(args: Args, state: ToolState): string {
 }
 
 /** search_workspace with mode "paths": the files whose path matches the pattern. */
-function searchPaths(pattern: string, files: ConversationFile[], args: Args, ctx: ToolCallContext): ToolResult {
+function searchPaths(pattern: string, files: FileMetadata[], args: Args, ctx: ToolCallContext): ToolResult {
   const matches = pathMatcher(pattern);
   if (!matches) return failure(`${pattern} is not a pattern that can be used. Use a glob such as src/**/*.ts or *.test.ts.`);
   const after = parseAfter(args.after);
@@ -98,7 +98,7 @@ function searchPaths(pattern: string, files: ConversationFile[], args: Args, ctx
   return success(lines.join("\n"));
 }
 
-type FileHits = { file: ConversationFile; version: string; hits: { line: number; text: string }[]; withheld?: string };
+type FileHits = { file: FileMetadata; version: string; hits: { line: number; text: string }[]; withheld?: string };
 
 /**
  * search_workspace with mode "text": the lines that hold the pattern, in the
@@ -106,7 +106,7 @@ type FileHits = { file: ConversationFile; version: string; hits: { line: number;
  * at a number of hits, or after reading MAX_SCAN_BYTES of files, and then says
  * where to continue.
  */
-async function searchText(pattern: string, files: ConversationFile[], args: Args, ctx: ToolCallContext): Promise<ToolResult> {
+async function searchText(pattern: string, files: FileMetadata[], args: Args, ctx: ToolCallContext): Promise<ToolResult> {
   if (/[\r\n]/.test(pattern)) return failure("The text search finds text within one line: search for one line of it.");
   let scope = files;
   if (typeof args.path === "string" && args.path.trim()) {
@@ -227,13 +227,13 @@ async function searchWorkspace(args: Args, ctx: ToolCallContext): Promise<ToolRe
   const pattern = typeof args.pattern === "string" ? args.pattern : "";
   if (!pattern.trim()) return failure("pattern is required.");
   if (pattern.length > MAX_PATTERN_LENGTH) return failure(`pattern is too long (at most ${MAX_PATTERN_LENGTH} characters).`);
-  const files = await conversationFiles(ctx.conversationId);
+  const files = await currentFiles(ctx.conversationId);
   if (!files.length) return success("The sandbox has no files.");
   return mode === "paths" ? searchPaths(pattern.trim(), files, args, ctx) : searchText(pattern, files, args, ctx);
 }
 
 /** A change edit_files makes, ready to store. */
-type Prepared = { file: ConversationFile; expected: string; before: string; after: string; bom: boolean };
+type Prepared = { file: FileMetadata; expected: string; before: string; after: string; bom: boolean };
 
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 
@@ -297,9 +297,9 @@ async function editFiles(args: Args, ctx: ToolCallContext): Promise<ToolResult> 
   const editCount = changes.reduce((sum, c) => sum + (toList(c?.edits)?.length ?? 0), 0);
   if (editCount > MAX_EDITS) return failure(`At most ${MAX_EDITS} edits per call.`);
 
-  const files = await conversationFiles(ctx.conversationId);
+  const files = await currentFiles(ctx.conversationId);
   const targets = changes.map((c) => findExactFile(files, c?.file));
-  const contents = await filesData(targets.filter((f): f is ConversationFile => !!f).map((f) => f.id));
+  const contents = await filesData(targets.filter((f): f is FileMetadata => !!f).map((f) => f.id));
   const errors: string[] = [];
   const stale: StaleVersion[] = [];
   const prepared: Prepared[] = [];
@@ -400,10 +400,9 @@ const editItems = {
   required: ["find", "replace"],
 };
 
-export const CODE_TOOLS: ToolDefinition[] = [
+export const CODE_TOOLS: ToolSpec[] = [
   {
     name: "search_workspace",
-    icon: "file",
     description:
       "Find files of this chat's sandbox, or text in them. mode \"paths\": the files whose path matches pattern, a " +
       "glob such as src/**/*.ts or *.test.ts. mode \"text\": the lines that hold pattern, exact text (not a regular " +
@@ -429,7 +428,6 @@ export const CODE_TOOLS: ToolDefinition[] = [
   },
   {
     name: "edit_files",
-    icon: "file",
     description:
       "Change several text or code files of the sandbox in one step: all of them change, or none. Each change names a " +
       "file by its exact path, the version read_file or search_workspace gave for it, and exact replacements as in " +

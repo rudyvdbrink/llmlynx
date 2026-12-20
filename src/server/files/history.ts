@@ -36,7 +36,7 @@ export function fileTextBudget(numCtx: unknown): number {
 // A file whose text gets less than this is only named
 const MIN_SHOWN = 400;
 
-/** An attachment of a user message, as loadView selects it (server/chat/view.ts). */
+/** An attachment of a user message, as loadView selects it (server/chat/context/view.ts). */
 export type HistoryAttachment = {
   id: string;
   name: string | null;

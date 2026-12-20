@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import hljs from "highlight.js/lib/common";
-import chatStyles from "../../Chat.module.css";
+import chatStyles from "../../Messages.module.css";
 import styles from "./Sandbox.module.css";
 import MarkdownMessage from "../MarkdownMessage";
 import { HtmlFrame } from "../FileCards";
@@ -381,4 +381,3 @@ export function fullSizeUrl(id: string, mimeType: string): string | null {
   if (isInlineImage(mimeType) || isSvg(mimeType) || isPdf(mimeType)) return `/api/attachments/${id}`;
   return isHtml(mimeType) ? `/view/${id}` : null;
 }
-

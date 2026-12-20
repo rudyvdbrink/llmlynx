@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/auth/session";
-import { listProviderModels, type ModelListing } from "@/server/chat/models";
+import { listProviderModels, type ModelListing } from "@/server/chat/providers/models";
 import { jsonError } from "@/server/http";
 import { hasModel, PROVIDER_LABELS, type ProviderId } from "@/lib/providers";
 import { parseBaseModel } from "@/lib/selection";

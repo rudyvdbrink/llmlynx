@@ -1,0 +1,23 @@
+.pageColumn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  /* Wide tables and code scroll in their own box instead of widening the page */
+  min-width: 0;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+@media (min-width: 1024px) {
+  .pageColumn { padding-block: 128px; }
+}
+
+@media (max-width: 760px) {
+  .pageColumn {
+    padding: 12px;
+    max-width: 100%;
+  }
+}

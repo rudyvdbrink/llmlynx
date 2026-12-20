@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { toolIcon } from "@/lib/agentTools";
 import { traceText } from "@/lib/trace";
 import type { TraceItem } from "@/lib/types";
-import { toDisplayMessages } from "@/server/chat/display";
+import { toDisplayMessages } from "@/server/chat/presentation/display";
 import recorded from "@/test/replies/code-review.json";
 import { endReply, NEW_REPLY, readReplyLine, type StreamedReply } from "./streamedReply";
 

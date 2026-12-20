@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import styles from "../Chat.module.css";
+import styles from "../Images.module.css";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "@/components/icons";
 
 export type ViewerImage = { src: string; name: string };

@@ -41,6 +41,29 @@ jobs:
       - name: Build images
         run: docker compose build
 
+      # Use the images' own Python and native dependencies. Install test-only
+      # packages inside disposable containers, leaving the built images intact.
+      - name: Test code server
+        run: |
+          docker run --rm -v "$PWD/tools/code/tests:/tests:ro" \
+            --entrypoint python llmlynx-code -m pytest -q -p no:cacheprovider /tests
+
+      - name: Test browser server
+        run: |
+          docker run --rm -v "$PWD/tools/browser-nd:/project:ro" -w /project \
+            -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/tmp/check \
+            --entrypoint sh llmlynx-browser -c '
+              python -m pip install --no-cache-dir --target /tmp/check pytest==9.2.0 pytest-asyncio==1.5.0 &&
+              python -m pytest -q -p no:cacheprovider tests'
+
+      - name: Test guard with the bundled model
+        run: |
+          docker run --rm -v "$PWD/tools/guard:/project:ro" -w /project \
+            -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/tmp/check -e GUARD_MODEL_DIR=/app/model \
+            --entrypoint sh llmlynx-guard -c '
+              python -m pip install --no-cache-dir --target /tmp/check pytest==9.2.0 &&
+              python -m pytest -q -p no:cacheprovider tests'
+
       # browser_upload against the browser image's own Chromium (see tools/browser-nd/scripts/uploadcheck.py)
       - name: Check file uploads in the browser image
         run: |
@@ -60,5 +83,6 @@ jobs:
 
       - run: npm ci
       - run: npx prisma generate
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm test

@@ -1,7 +1,8 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import styles from "../Chat.module.css";
+import styles from "../Messages.module.css";
+import timelineStyles from "../Timeline.module.css";
 import { ChevronRightIcon } from "@/components/icons";
 import MarkdownMessage from "./MarkdownMessage";
 import CopyButton from "./CopyButton";
@@ -121,14 +122,14 @@ function Reply({ msg, live, status }: { msg: DisplayMessage; live: boolean; stat
           {chain && (
             <div key="chain" className={styles.part}>
               <span className={`${styles.dot} ${dotOf(chain)}`} />
-              <div className={styles.thinking}>
+              <div className={timelineStyles.thinking}>
                 <button
                   type="button"
-                  className={styles.thinkingToggle}
+                  className={timelineStyles.thinkingToggle}
                   aria-expanded={chainOpen}
                   onClick={() => setChainOpen((o) => !o)}
                 >
-                  <ChevronRightIcon className={styles.thinkingChevron} />
+                  <ChevronRightIcon className={timelineStyles.thinkingChevron} />
                   {chainOpen ? "Hide chain of thought" : "Show chain of thought"}
                 </button>
               </div>

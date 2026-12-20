@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/server/auth/session";
-import { sendMessage } from "@/server/chat/send";
+import { sendMessage } from "@/server/chat/runtime/send";
 import { isEffortValue } from "@/lib/effort";
 import { MAX_FILES_PER_MESSAGE } from "@/lib/files";
 
@@ -11,9 +11,9 @@ export const runtime = "nodejs";
 //         effort?: boolean | string | null }
 // Sends the user's message to a conversation (a new one without
 // `conversationId`). The reply runs on the server as a job, apart from this
-// request (see server/chat/jobs.ts), and the chat follows it over /api/live.
+// request (see server/chat/runtime/jobs.ts), and the chat follows it over /api/live.
 // While a job of the conversation runs, the message waits in its queue and is
-// sent when that ends (see server/chat/send.ts).
+// sent when that ends (see server/chat/runtime/send.ts).
 // `model` is a selection ("ollama:<name>" | "openai:<name>" | "openrouter:<name>")
 // or a plain Ollama model name; `agentId` picks an agent instead. Each user's
 // own Ollama server and API keys are used.

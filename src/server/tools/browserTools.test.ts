@@ -6,14 +6,15 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BROWSER_TOOL_NAMES, validateAgentTools } from "@/lib/agentTools";
-import { createAssistantReply } from "@/server/chat/conversation";
+import { createAssistantReply } from "@/server/chat/persistence/reply";
 import { conversationFiles } from "@/server/files/store";
 import { createAuditLog } from "@/server/security/audit";
 import { createSecurityContext } from "@/server/security/context";
 import { WITHHELD_NOTICE, type SecuritySession } from "@/server/security/engine";
 import { resetScanners } from "@/server/security/scan";
 import { getToolDefinition, type Args, type ToolResult } from "@/server/tools/definitions";
-import { toolAvailability, toolGuidance, toolsFor } from "@/server/tools/policy";
+import { toolGuidance } from "@/server/tools/guidance";
+import { toolAvailability, toolsFor } from "@/server/tools/policy";
 import { runTool } from "@/server/tools/run";
 import { createRedactor } from "@/server/redact";
 import type { ChatSecrets } from "@/server/userSecrets";

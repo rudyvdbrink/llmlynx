@@ -1,7 +1,8 @@
 // Tests of which tools a chat gets, and what the system prompt says about them.
 
 import { describe, expect, it } from "vitest";
-import { toolGuidance, toolsFor } from "./policy";
+import { toolGuidance } from "./guidance";
+import { toolsFor } from "./policy";
 
 const names = (tools: { name: string }[]) => tools.map((t) => t.name);
 

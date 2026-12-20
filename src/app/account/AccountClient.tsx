@@ -5,11 +5,10 @@ import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { LogOutIcon, UserIcon } from "@/components/icons";
 import form from "@/components/Form.module.css";
-import { useConversationList } from "@/hooks/useConversationList";
-import { DEFAULT_SELECTION } from "@/lib/selection";
+import { useSettingsSidebar } from "@/hooks/useSettingsSidebar";
 import type { ProviderSettings } from "@/lib/providers";
 import type { SessionUser } from "@/lib/types";
-import chatStyles from "../chat/Chat.module.css";
+import column from "@/components/PageColumn.module.css";
 import styles from "./Account.module.css";
 import ProvidersCard from "./components/ProvidersCard";
 import PasswordCard from "./components/PasswordCard";
@@ -26,11 +25,7 @@ export default function AccountClient({
 }) {
   const router = useRouter();
 
-  // Sidebar state (auth ensured by server)
-  const conversationList = useConversationList();
-  const [sidebarSelection, setSidebarSelection] = useState(DEFAULT_SELECTION);
-  const goToChat = () => router.push("/chat");
-  const openInChat = (id: string) => router.push(`/chat?conversation=${encodeURIComponent(id)}`);
+  const sidebar = useSettingsSidebar(user);
 
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -41,18 +36,8 @@ export default function AccountClient({
   }
 
   return (
-    <AppShell
-      sidebar={{
-        user,
-        model: sidebarSelection,
-        onChangeModel: setSidebarSelection,
-        conversationList,
-        activeConversationId: null,
-        onNewConversation: goToChat,
-        onOpenConversation: openInChat,
-      }}
-    >
-      <div className={`${chatStyles.chatArea} ${styles.accountArea}`}>
+    <AppShell sidebar={sidebar}>
+      <div className={`${column.pageColumn} ${styles.accountArea}`}>
         <header className={styles.row}>
           <h1 className={styles.rowName}>
             <UserIcon />

@@ -4,8 +4,8 @@
 // files server is a stand-in.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { saveUserMessage } from "@/server/chat/conversation";
-import { loadView } from "@/server/chat/view";
+import { saveUserMessage } from "@/server/chat/persistence/conversation";
+import { loadView } from "@/server/chat/context/view";
 import { prisma } from "@/server/db/prisma";
 import { addFile, addMessage, newConversation, newUser } from "@/test/db";
 import { fakes } from "@/test/fakes";

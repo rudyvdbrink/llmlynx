@@ -3,7 +3,7 @@
 // ![A red panda](pandas/panda.jpg). An image URL from the web is never shown
 // as an image (see ImageLink.tsx). Models write file names in many ways, so a
 // name is matched leniently. The server matches the names of each step it
-// stores (server/chat/conversation.ts), and the chat view those of the reply
+// stores (server/chat/persistence/conversation.ts), and the chat view those of the reply
 // it shows (Reply.tsx), with the same function, so both show the same file.
 
 import { baseName, isInlineImage, isSvg, type FileCard } from "./files";

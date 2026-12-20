@@ -3,7 +3,7 @@
 // an error the model can act on.
 
 import { formatSize, MAX_FILE_BYTES, MAX_SANDBOX_BYTES } from "@/lib/files";
-import { conversationFiles, type ConversationFile } from "@/server/files/store";
+import { currentFiles, type FileMetadata } from "@/server/files/store";
 
 /**
  * Why the files `incoming` (new versions or new files, by path) cannot be
@@ -11,7 +11,7 @@ import { conversationFiles, type ConversationFile } from "@/server/files/store";
  * null when they fit.
  */
 export function roomError(
-  files: Pick<ConversationFile, "name" | "size">[],
+  files: Pick<FileMetadata, "name" | "size">[],
   incoming: { name: string; size: number }[],
   deletions: string[] = []
 ): string | null {
@@ -36,5 +36,5 @@ export async function sandboxRoomError(
   incoming: { name: string; size: number }[],
   deletions: string[] = []
 ): Promise<string | null> {
-  return roomError(await conversationFiles(conversationId), incoming, deletions);
+  return roomError(await currentFiles(conversationId), incoming, deletions);
 }

@@ -12,7 +12,7 @@
 
 import { cleanFilePath, formatSize, mimeTypeOf } from "@/lib/files";
 import { prisma } from "@/server/db/prisma";
-import { conversationFiles, fileData, type ConversationFile } from "@/server/files/store";
+import { currentFiles, sandboxInputs, type FileMetadata } from "@/server/files/store";
 import { scanVirus } from "@/server/security/scan";
 import { hostOf } from "@/server/security/urls";
 import type { Args, ToolCallContext, ToolResult } from "@/server/tools/definitions";
@@ -137,7 +137,7 @@ function pickRepo(repos: Repo[], asked: unknown): Repo | { error: string } {
 }
 
 /** Why a new repository cannot be in `folder`, or null. A clone needs a folder without files. */
-function newRepoProblem(folder: string, repos: Repo[], files: ConversationFile[], clone: boolean): string | null {
+function newRepoProblem(folder: string, repos: Repo[], files: FileMetadata[], clone: boolean): string | null {
   for (const repo of repos) {
     if (sameName(repo.path, folder)) return `${shown(folder)} is a repository already: use it, or clone into another folder.`;
     if (!repo.path || inFolder(folder, repo.path)) return `${shown(folder)} would be inside the repository ${shown(repo.path)}.`;
@@ -238,7 +238,7 @@ export async function runGit(args: Args, ctx: ToolCallContext): Promise<ToolResu
   if (sub === "clone" && !url) return failure("Name the repository's URL: git clone https://github.com/user/repo");
 
   return withChatLock(ctx.conversationId, async () => {
-    const [repos, files] = await Promise.all([chatRepos(ctx.conversationId), conversationFiles(ctx.conversationId)]);
+    const [repos, files] = await Promise.all([chatRepos(ctx.conversationId), currentFiles(ctx.conversationId)]);
 
     let folder: string;
     let git: Buffer | null = null;
@@ -271,7 +271,7 @@ export async function runGit(args: Args, ctx: ToolCallContext): Promise<ToolResu
       conversationId: ctx.conversationId,
       argv,
       folder,
-      files: await Promise.all(tree.map(async (f) => ({ path: f.name.slice(prefix.length), data: await fileData(f.id) }))),
+      files: await sandboxInputs(tree, prefix),
       git,
       signal: ctx.signal,
     });
@@ -283,7 +283,7 @@ export async function runGit(args: Args, ctx: ToolCallContext): Promise<ToolResu
 /** What the model and the sandbox get of a git command that ran. */
 async function keepResults(
   outcome: GitOutcome,
-  call: { sub: string; command: string; folder: string; url?: string; tree: ConversationFile[]; files: ConversationFile[]; repos: Repo[] },
+  call: { sub: string; command: string; folder: string; url?: string; tree: FileMetadata[]; files: FileMetadata[]; repos: Repo[] },
   ctx: ToolCallContext
 ): Promise<ToolResult> {
   const { sub, folder } = call;

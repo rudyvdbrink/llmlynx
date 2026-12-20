@@ -4,17 +4,16 @@
 
 import { skillText } from "@/server/skills";
 import { shorten } from "./args";
-import type { ToolDefinition, ToolResult } from "./definitions";
+import type { ToolSpec, ToolResult } from "./definitions";
 
 const failure = (text: string): ToolResult => ({ text: `Error: ${text}`, images: [], files: [], error: true });
 
 /** The skill's name as the model wrote it: loosely, so that "code review" finds "Code review". */
 const loose = (name: string) => name.trim().replace(/^["'“]|["'”]$/g, "").replace(/\s+/g, " ").toLowerCase();
 
-export const SKILL_TOOLS: ToolDefinition[] = [
+export const SKILL_TOOLS: ToolSpec[] = [
   {
     name: "load_skill",
-    icon: "spanner",
     description:
       "Load one of your skills: instructions the user wrote for a kind of task. Give its name as your instructions " +
       "list it. Load a skill before you start a task its description matches, then follow it.",

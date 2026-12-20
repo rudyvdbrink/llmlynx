@@ -3,8 +3,8 @@
 // The scanners and the files server are stand-ins.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { saveUserMessage } from "@/server/chat/conversation";
-import { loadView } from "@/server/chat/view";
+import { saveUserMessage } from "@/server/chat/persistence/conversation";
+import { loadView } from "@/server/chat/context/view";
 import { prisma } from "@/server/db/prisma";
 import { createAuditLog } from "@/server/security/audit";
 import { openSecurity } from "@/server/security/engine";

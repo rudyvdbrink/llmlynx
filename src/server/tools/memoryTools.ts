@@ -1,14 +1,14 @@
 // The agent tools that work on the conversation itself rather than on the
 // world: read_result reads an earlier tool result again, without doing the
 // work again, for a result that was cleared from the model's view (see
-// server/chat/reduce.ts); update_notes keeps the model's task notes, which
+// server/chat/context/reduce.ts); update_notes keeps the model's task notes, which
 // stay in its working memory when older steps are cleared (see
-// server/chat/memory.ts). See definitions.ts for what a tool definition is.
+// server/chat/context/memory.ts). See definitions.ts for what a tool definition is.
 
 import { MAX_NOTES } from "@/lib/agentTools";
 import { prisma } from "@/server/db/prisma";
 import { checkStart, toInteger } from "./args";
-import type { ToolDefinition, ToolResult } from "./definitions";
+import type { ToolSpec, ToolResult } from "./definitions";
 
 const failure = (text: string): ToolResult => ({ text: `Error: ${text}`, images: [], files: [], error: true });
 const success = (text: string): ToolResult => ({ text, images: [], files: [], error: false });
@@ -17,10 +17,9 @@ const success = (text: string): ToolResult => ({ text, images: [], files: [], er
 // what was withheld then was never stored
 const LOCAL = { untrustedOutput: false, exec: false, sendsFiles: false };
 
-export const MEMORY_TOOLS: ToolDefinition[] = [
+export const MEMORY_TOOLS: ToolSpec[] = [
   {
     name: "read_result",
-    icon: "spanner",
     description:
       "Read the result of an earlier tool call again, as it was, without making the call again: for a result that " +
       "was cleared to save room. Give its number, as the note in its place says. Long results come in parts; the " +
@@ -68,7 +67,6 @@ export const MEMORY_TOOLS: ToolDefinition[] = [
   },
   {
     name: "update_notes",
-    icon: "file",
     description:
       "Keep your task notes: the goal, the plan and how far it is, decisions and why, and what did not work. Each " +
       "call replaces the notes, so give all of them. They stay in your working memory when older steps are cleared, " +

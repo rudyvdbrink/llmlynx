@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/server/auth/session";
-import { getModelInfo } from "@/server/chat/models";
+import { getModelInfo } from "@/server/chat/providers/models";
 import { jsonError } from "@/server/http";
 import { toolAvailability } from "@/server/tools/policy";
 import { parseBaseModel } from "@/lib/selection";

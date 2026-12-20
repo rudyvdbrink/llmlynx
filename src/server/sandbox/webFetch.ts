@@ -17,7 +17,7 @@
 import { baseName, cleanFilePath, extensionOf, fileKind, formatSize, mimeTypeOf, typeLabel } from "@/lib/files";
 import { markdownRef } from "@/lib/inlineImages";
 import { sniffType } from "@/server/files/sniff";
-import { conversationFiles, fileData, findFile } from "@/server/files/store";
+import { currentFiles, fileData, findFile } from "@/server/files/store";
 import { checkFile, flaggedResult, markedFine } from "@/server/security/engine";
 import { hostOf } from "@/server/security/urls";
 import { checkUrl } from "@/server/tools/args";
@@ -94,7 +94,7 @@ export async function storeDownload(
   if ("error" in fitted) return { outcome: "refused", text: fitted.error };
   const { name } = fitted;
 
-  const files = await conversationFiles(ctx.conversationId);
+  const files = await currentFiles(ctx.conversationId);
   const same = findFile(files, name);
   if (same && same.name.toLowerCase() === name.toLowerCase() && same.size === data.length && (await fileData(same.id)).equals(data)) {
     return { outcome: "same", text: `${fetched.url} has not changed since it was downloaded to ${same.name}: the sandbox has it already.` };
