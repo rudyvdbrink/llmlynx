@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import styles from "../Composer.module.css";
-import { BrainIcon } from "@/components/icons";
+import { FoldIcon, SpannerIcon, ThinkingIcon } from "@/components/icons";
+import form from "@/components/Form.module.css";
 import Slider from "@/components/Slider";
+import { MAX_TOOL_CALLS_LIMIT } from "@/lib/agentTools";
 import { effortControl, effortLabel, validEffort, type EffortChoices, type EffortValue } from "@/lib/effort";
 import type { ContextFill } from "@/lib/types";
 import { ContextRing, contextShare } from "./ContextIndicator";
@@ -13,6 +15,11 @@ export type EffortProps = {
   choices: EffortChoices | null; // null while not known, or when the model has no such setting
   value: EffortValue | null; // null: the model's default
   onChange: (value: EffortValue) => void;
+};
+
+export type ToolLimitProps = {
+  value: number | null;
+  onChange: (value: number) => void;
 };
 
 // The ring in the pop-over, larger than the one in the button
@@ -57,25 +64,28 @@ export function EffortButton({
 }
 
 /**
- * The pop-over of the context ring: the share of the model's context window
- * as a percentage and, when the model takes one, the chat's effort control: a
- * switch for a model that thinks or not, a slider over the levels of one that
- * has them (see lib/effort.ts). A model without such a setting gets no control
- * at all. Over the chat, above the composer (whose box clips what it holds);
- * a press elsewhere, or Escape, closes it.
+ * The pop-over of the context ring, above the composer. It shows context use,
+ * the compaction action, the tool limit, and the model's effort control.
+ * A press elsewhere, or Escape, closes it.
  */
 export function EffortPanel({
   id,
   context,
   effort,
+  toolLimit,
+  canCompact,
   buttonRef,
   onClose,
+  onCompact,
 }: {
   id: string;
   context: ContextFill | null;
   effort: EffortProps;
+  toolLimit: ToolLimitProps;
+  canCompact: boolean;
   buttonRef: RefObject<HTMLButtonElement | null>; // the button that opened it, whose presses are its own
   onClose: () => void;
+  onCompact: () => void;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
 
@@ -100,13 +110,45 @@ export function EffortPanel({
   const shown = choices ? (validEffort(choices, effort.value) ?? choices.default) : null;
   const control = choices ? effortControl(choices) : null;
   const share = contextShare(context);
-  const percent = share === null ? null : `${Math.round(share * 100)}%`;
+  const percent = Math.round((share ?? 0) * 100);
+  const toolLimitLabel = toolLimit.value === null ? undefined : toolLimit.value === 0 ? "No limit" : String(toolLimit.value);
+  const toolLimitHelp = toolLimit.value === null
+    ? "Select an agent to set a tool call limit"
+    : "Maximum tool calls per reply. Zero means no limit.";
 
   return (
     <div ref={panelRef} id={id} role="dialog" aria-label={LABEL} className={styles.effortPanel}>
-      <div className={styles.effortContext} title="Context window used">
-        <ContextRing share={share} size={PANEL_RING} stroke={PANEL_STROKE} />
-        {percent !== null && <span className={styles.effortPercent}>{percent}</span>}
+      <div className={styles.effortHeader}>
+        <button
+          type="button"
+          className={`${form.button} ${styles.compactButton}`}
+          title="Compact conversation"
+          disabled={!canCompact}
+          onClick={onCompact}
+        >
+          <FoldIcon />
+          Compact
+        </button>
+        <div className={styles.effortContext} title="Context window used">
+          <ContextRing share={share} size={PANEL_RING} stroke={PANEL_STROKE} />
+          <span className={styles.effortPercent}>{percent}% context</span>
+        </div>
+      </div>
+      <div className={styles.effortSlider} title={toolLimitHelp}>
+        <SpannerIcon size={ICON_SIZE} className={styles.effortIcon} />
+        <div className={styles.effortRange}>
+          <Slider
+            min={0}
+            max={MAX_TOOL_CALLS_LIMIT}
+            step={1}
+            value={toolLimit.value ?? 0}
+            aria-label="Max tool calls per reply"
+            aria-valuetext={toolLimitLabel}
+            disabled={toolLimit.value === null}
+            onChange={(e) => toolLimit.onChange(Number(e.target.value))}
+          />
+        </div>
+        <span className={styles.effortLevel} aria-hidden="true">{toolLimitLabel}</span>
       </div>
       {choices && control === "toggle" && (
         <button
@@ -118,7 +160,7 @@ export function EffortPanel({
           className={styles.effortSwitch}
           onClick={() => effort.onChange(shown !== true)}
         >
-          <BrainIcon size={ICON_SIZE} />
+          <ThinkingIcon size={ICON_SIZE} />
           <span className={styles.effortTrack} aria-hidden="true">
             <span className={styles.effortKnob} />
           </span>
@@ -138,7 +180,7 @@ function EffortSlider({ choices, shown, onChange }: { choices: EffortChoices; sh
   const name = index >= 0 ? effortLabel(values[index]) : "";
   return (
     <div className={styles.effortSlider} title="Effort">
-      <BrainIcon size={ICON_SIZE} className={styles.effortIcon} />
+      <ThinkingIcon size={ICON_SIZE} className={styles.effortIcon} />
       <div className={styles.effortRange}>
         <Slider
           min={0}

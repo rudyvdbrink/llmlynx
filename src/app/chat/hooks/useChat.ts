@@ -59,6 +59,7 @@ export function useChat({
   conversationId,
   selection,
   effort,
+  maxToolCalls,
   ensureConversation,
   refreshConversations,
   setLiveCost,
@@ -68,6 +69,7 @@ export function useChat({
   conversationId: string | null; // the conversation the chat shows; null for a new chat
   selection: string;
   effort: EffortValue | null | undefined; // the chat's effort (see lib/effort.ts); null: the model's default, undefined: not known, so the server decides
+  maxToolCalls?: number;
   ensureConversation: () => Promise<string>;
   refreshConversations: () => Promise<void>;
   // Shows what the conversation cost so far while the reply streams, until the list has it (null)
@@ -102,9 +104,9 @@ export function useChat({
   const listTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // The latest props, for the stream's handlers, which live longer than one render
-  const props = useRef({ selection, effort, ensureConversation, refreshConversations, setLiveCost, onReturned, onRemoved });
+  const props = useRef({ selection, effort, maxToolCalls, ensureConversation, refreshConversations, setLiveCost, onReturned, onRemoved });
   useEffect(() => {
-    props.current = { selection, effort, ensureConversation, refreshConversations, setLiveCost, onReturned, onRemoved };
+    props.current = { selection, effort, maxToolCalls, ensureConversation, refreshConversations, setLiveCost, onReturned, onRemoved };
   });
 
   const scheduleListRefresh = useCallback(() => {
@@ -391,7 +393,7 @@ export function useChat({
     async (text: string, files: SentFile[] = []) => {
       const content = text.trim();
       if (!content && !files.length) return;
-      const { selection, effort, ensureConversation } = props.current;
+      const { selection, effort, maxToolCalls, ensureConversation } = props.current;
 
       let conversationId: string;
       try {
@@ -414,7 +416,7 @@ export function useChat({
       const requestId = failedSend?.content === content && failedSend.files === fileKey ? failedSend.requestId : newRequestId();
       failedSendRef.current = null;
       const resend: Resend = { content, files: fileKey, requestId };
-      const item: LocalSend = { requestId, conversationId, content, files, selection, effort, offline: false, tried: false };
+      const item: LocalSend = { requestId, conversationId, content, files, selection, effort, maxToolCalls, offline: false, tried: false };
 
       // While a reply runs, or messages wait before it, it waits too
       const waits = !!following.current || !!starting.current || hasWaiting(conversationId);

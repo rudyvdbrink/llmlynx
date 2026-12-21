@@ -134,6 +134,7 @@ export type ConversationWithMessages = ConversationSummary & {
   context: ContextFill | null;
   // The effort the user set for it (see lib/effort.ts); null while its model uses its own default
   effort?: KeptEffort | null;
+  maxToolCalls?: number | null;
   // The job that runs for it: `messages` end with the step before it, and /api/live sends the rest
   job: JobInfo | null;
   // The messages that wait for it
@@ -167,6 +168,7 @@ export type AgentSummary = {
   name: string;
   baseModel: string;
   systemPrompt?: string | null;
+  maxToolCalls?: number;
   createdAt: string;
   updatedAt: string;
 };

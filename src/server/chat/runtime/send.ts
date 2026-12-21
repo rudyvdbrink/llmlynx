@@ -23,14 +23,12 @@ import { createBudget } from "../context/budget";
 import { makeCheckpoint, SummaryFailed } from "../context/checkpoint";
 import type { ContextConfig } from "../context/context";
 import { commandSkills } from "@/server/skills";
+import { conversationControls, preferredEffort, saveEffort } from "../persistence/controls";
 import {
-  conversationEffort,
-  preferredEffort,
   messageFiles,
   resolveConversation,
   saveCheckpointStep,
   saveCommandSkills,
-  saveEffort,
   saveMemory,
   saveUserMessage,
 } from "../persistence/conversation";
@@ -129,6 +127,7 @@ async function startReply({
   message,
   uploads,
   requestId,
+  keepMaxToolCalls,
 }: {
   userId: string;
   conversationId: string;
@@ -137,6 +136,7 @@ async function startReply({
   message: string;
   uploads: string[];
   requestId: string | null;
+  keepMaxToolCalls?: number;
 }): Promise<JobInfo> {
   const { agent, kind, model } = target;
   const { tools, vision, maxToolCalls } = setup;
@@ -148,7 +148,7 @@ async function startReply({
   const current = uploads.length ? await currentFiles(conversationId) : [];
   const room = (files: { name: string; size: number }[]) => roomError(current, files);
   const sent = uploads.length ? { userId, ids: uploads, problem, room } : null;
-  const { messageId, position } = await saveUserMessage(conversationId, message, target.modelKey, requestId, sent);
+  const { messageId, position } = await saveUserMessage(conversationId, message, target.modelKey, requestId, sent, keepMaxToolCalls);
   // A message with the slash commands of the user's skills gives the model those skills
   await saveCommandSkills(messageId, await commandSkills(userId, message));
 
@@ -262,6 +262,7 @@ export type SendOutcome =
  * Without one, the conversation keeps its own; one that has none starts from
  * what the user last set (see preferredEffort). Both only where the model takes
  * the same values as the one they were set for, else it gets its default.
+ * The tool limit is saved when a message is accepted and captured for queued replies.
  */
 export async function sendMessage({
   userId,
@@ -273,6 +274,7 @@ export async function sendMessage({
   requestId,
   retry = false,
   effort,
+  maxToolCalls,
 }: {
   userId: string;
   conversationId?: string;
@@ -283,13 +285,17 @@ export async function sendMessage({
   requestId: string | null;
   retry?: boolean;
   effort?: EffortValue | null;
+  maxToolCalls?: number;
 }): Promise<SendOutcome | Refusal> {
   const target = await resolveTarget(userId, model, agentId);
   if (!target) return { error: "Agent not found", status: 404 };
   if (!target.model) return { error: "No model selected", status: 400 };
   if (uploads.length && !target.agent) return { error: "Only agents take files.", status: 400 };
-  const kept = given ? await conversationEffort(userId, given) : null;
-  const setup = await chatSetup(userId, target, { set: effort, kept: [kept, await preferredEffort(userId)] });
+  const controls = given ? await conversationControls(userId, given) : null;
+  const kept = controls?.effort ?? null;
+  const keepMaxToolCalls = target.agent ? maxToolCalls : undefined;
+  const toolLimit = target.agent ? maxToolCalls ?? controls?.maxToolCalls : undefined;
+  const setup = await chatSetup(userId, target, { set: effort, kept: [kept, await preferredEffort(userId)], maxToolCalls: toolLimit });
   if ("error" in setup) return setup;
 
   const conversationId = await resolveConversation(userId, given, target.modelKey);
@@ -309,7 +315,7 @@ export async function sendMessage({
       if (!retry && !running && (await isLastRequest(conversationId, requestId))) {
         if (runningCount(userId) >= MAX_REPLIES_PER_USER) return { error: TOO_MANY, status: 429 };
         try {
-          return { conversationId, job: await startReply({ userId, conversationId, target, setup, message, uploads, requestId }) };
+          return { conversationId, job: await startReply({ userId, conversationId, target, setup, message, uploads, requestId, keepMaxToolCalls }) };
         } catch (err) {
           if (err instanceof UploadRefused) return { error: err.message, status: 400 };
           throw err;
@@ -324,14 +330,17 @@ export async function sendMessage({
       const accept = attachAccept(setup.capabilities);
       const problem = files.map((f) => fileProblem(accept, f)).find(Boolean);
       if (problem) return { error: problem, status: 400 };
-      const queued = await addToQueue({ conversationId, userId, content: message, model: target.modelKey, files, requestId });
+      const queued = await addToQueue({
+        conversationId, userId, content: message, model: target.modelKey,
+        files, requestId, maxToolCalls: toolLimit,
+      }, keepMaxToolCalls);
       await announceQueue(userId, conversationId);
       return { conversationId, queued };
     }
 
     if (runningCount(userId) >= MAX_REPLIES_PER_USER) return { error: TOO_MANY, status: 429 };
     try {
-      const job = await startReply({ userId, conversationId, target, setup, message, uploads, requestId });
+      const job = await startReply({ userId, conversationId, target, setup, message, uploads, requestId, keepMaxToolCalls });
       return { conversationId, job };
     } catch (err) {
       if (err instanceof UploadRefused) return { error: err.message, status: 400 };
@@ -370,7 +379,8 @@ async function sendNext(userId: string, conversationId: string): Promise<boolean
   if (!target) return hold("The agent no longer exists.");
   if (!target.model) return hold("No model selected");
   if (next.files.length && !target.agent) return hold("Only agents take files.");
-  const setup = await chatSetup(userId, target, { kept: [await conversationEffort(userId, conversationId), await preferredEffort(userId)] });
+  const { effort } = await conversationControls(userId, conversationId);
+  const setup = await chatSetup(userId, target, { kept: [effort, await preferredEffort(userId)], maxToolCalls: next.maxToolCalls });
   if ("error" in setup) return hold(setup.error);
 
   // Out of the queue before the reply starts, so that no chat shows it twice

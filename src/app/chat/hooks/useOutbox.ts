@@ -30,6 +30,7 @@ export type LocalSend = {
   files: SentFile[];
   selection: string;
   effort: EffortValue | null | undefined; // the chat's effort when it was sent (see lib/effort.ts); null: the model's default, undefined: not known
+  maxToolCalls?: number;
   offline: boolean;
   // A request of it may have reached the server, whose answer did not arrive
   tried: boolean;
@@ -131,6 +132,7 @@ export function useOutbox(
             ...(item.files.length ? { uploads: item.files.map((f) => f.id) } : {}),
             ...(kind === "agent" ? { agentId: value } : { model: item.selection }),
             effort: item.effort,
+            maxToolCalls: item.maxToolCalls,
             ...(item.tried ? { retry: true } : {}),
           }),
         });

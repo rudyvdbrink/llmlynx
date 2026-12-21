@@ -5,7 +5,7 @@ import { uniqueName, type FileCard } from "@/lib/files";
 import { parseSelection, toSelection } from "@/lib/selection";
 import type { GivenSkill } from "@/server/skills";
 import type { CheckpointMeta } from "../context/view";
-import { toKeptEffort, type KeptEffort } from "@/lib/effort";
+import { saveToolLimit } from "./controls";
 
 // Helper to make a short title from the first user message
 export function makeTitleFrom(content: string, maxWords = 8, maxChars = 80) {
@@ -36,28 +36,6 @@ export async function resolveConversation(
     select: { id: true },
   });
   return convo.id;
-}
-
-/** The effort the user set for the conversation (see lib/effort.ts); null while its model uses its own default. */
-export async function conversationEffort(userId: string, conversationId: string): Promise<KeptEffort | null> {
-  const row = await prisma.conversation.findFirst({ where: { id: conversationId, userId }, select: { effort: true } });
-  return toKeptEffort(row?.effort);
-}
-
-/** Keeps `effort` as the conversation's: for the messages that wait for it, and for the next time it is opened. */
-export async function saveEffort(conversationId: string, effort: KeptEffort | null): Promise<void> {
-  await prisma.conversation.update({ where: { id: conversationId }, data: { effort: effort === null ? Prisma.DbNull : effort } });
-}
-
-/** The effort the user last set (see lib/effort.ts): what a new chat starts with, where its model takes the same values. Null while none was set. */
-export async function preferredEffort(userId: string): Promise<KeptEffort | null> {
-  const row = await prisma.user.findUnique({ where: { id: userId }, select: { effort: true } });
-  return toKeptEffort(row?.effort);
-}
-
-/** Keeps `effort` as what the user's new chats start with; null forgets it. */
-export async function savePreferredEffort(userId: string, effort: KeptEffort | null): Promise<void> {
-  await prisma.user.update({ where: { id: userId }, data: { effort: effort === null ? Prisma.DbNull : effort } });
 }
 
 // How many conversations to look back through for an agent that still exists
@@ -124,7 +102,8 @@ export async function saveUserMessage(
   content: string,
   modelKey: string,
   requestId: string | null = null,
-  uploads: UploadsToSend | null = null
+  uploads: UploadsToSend | null = null,
+  maxToolCalls?: number,
 ): Promise<{ messageId: string; position: number; resent: boolean }> {
   return prisma.$transaction(
     async (tx) => {
@@ -140,6 +119,9 @@ export async function saveUserMessage(
           const edits = system.filter((m) => (m.metadata as { fileEdit?: unknown } | null)?.fileEdit).map((m) => m.id);
           await tx.message.deleteMany({ where: { ...after, id: { notIn: edits } } });
           if (uploads?.ids.length) await tx.upload.deleteMany({ where: { id: { in: uploads.ids }, userId: uploads.userId } });
+          if (maxToolCalls !== undefined) {
+            await saveToolLimit(tx, conversationId, maxToolCalls);
+          }
           return { messageId: last!.id, position: last!.position, resent: true };
         }
       }
@@ -180,6 +162,7 @@ export async function saveUserMessage(
         data: {
           updatedAt: new Date(),
           model: modelKey,
+          ...(maxToolCalls !== undefined ? { maxToolCalls } : {}),
           ...(position === 0 ? { title: makeTitleFrom(content || names[0] || "") } : {}),
         },
       });

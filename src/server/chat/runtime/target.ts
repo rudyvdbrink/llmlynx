@@ -133,7 +133,11 @@ function wantedEffort(choices: EffortChoices | null, { set, kept = [] }: WantedE
  * no key for its provider. `wanted` is the effort it gets, when the model
  * takes it.
  */
-export async function chatSetup(userId: string, target: Target, wanted: WantedEffort = {}): Promise<ChatSetup | { error: string; status: number }> {
+export async function chatSetup(
+  userId: string,
+  target: Target,
+  wanted: WantedEffort & { maxToolCalls?: number | null } = {}
+): Promise<ChatSetup | { error: string; status: number }> {
   const { agent, kind } = target;
   const apiConfig = kind === "ollama" ? null : await getApiConfig(userId, kind);
   if (kind !== "ollama" && !apiConfig) {
@@ -151,7 +155,7 @@ export async function chatSetup(userId: string, target: Target, wanted: WantedEf
   const tools = toolsFor(agent, capabilities, secrets.allowed.length > 0, skills.length > 0);
   const contextTokens =
     kind === "ollama" ? (agent?.settings as { num_ctx?: unknown } | undefined)?.num_ctx : (modelInfo?.contextLength ?? UNKNOWN_WINDOW);
-  const maxToolCalls = agent?.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS;
+  const maxToolCalls = agent ? wanted.maxToolCalls ?? agent.maxToolCalls : DEFAULT_MAX_TOOL_CALLS;
   const systemPrompt =
     target.systemPrompt !== null && tools.length ? `${target.systemPrompt}\n\n${toolGuidance(tools, maxToolCalls, secrets.allowed, skills)}` : target.systemPrompt;
   const useResponses = !!agent && usesResponsesApi(kind, modelInfo);

@@ -11,19 +11,23 @@ async function scenario() {
   const userId = await newUser();
   const conversationId = await newConversation(userId);
   const responses: ReadableStreamDefaultController<Uint8Array>[] = [];
-  vi.stubGlobal("fetch", async (url: string) => {
+  const prompts: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/api/ps")) return Response.json({ models: [{ name: "test:latest" }] });
+    if (url.endsWith("/api/show")) return Response.json({ capabilities: ["tools"] });
     if (!url.endsWith("/api/chat")) throw Error("Unexpected request " + url);
+    const body = JSON.parse(String(init?.body)) as { messages: { role: string; content: string }[] };
+    prompts.push(body.messages.find((message) => message.role === "system")?.content ?? "");
     return new Response(new ReadableStream({ start(controller) { responses.push(controller); } }));
   });
-  const send = (message: string, retry = false) =>
-    sendMessage({ userId, conversationId, model: "ollama:test", message, requestId: message, uploads: [], retry });
+  const send = (message: string, retry = false, agent?: { agentId: string; maxToolCalls?: number }) =>
+    sendMessage({ userId, conversationId, model: "ollama:test", message, requestId: message, uploads: [], retry, ...agent });
   const finish = async (index: number) => {
     await vi.waitFor(() => expect(responses[index]).toBeDefined());
     responses[index].enqueue(new TextEncoder().encode(JSON.stringify({ message: { content: "Answer" }, done: true }) + "\n"));
     responses[index].close();
   };
-  return { userId, conversationId, send, finish };
+  return { userId, conversationId, send, finish, prompts };
 }
 
 it("deduplicates sends during delivery, in the queue, and after a lost response", async () => {
@@ -59,4 +63,25 @@ it("takes back a queued send once and returns the others in order on stop", asyn
   ]);
   expect(await queueOf(conversationId)).toEqual([]);
   expect(isRunning(conversationId)).toBe(false);
+});
+
+it("keeps the tool limit selected for each queued reply and for reopening the conversation", async () => {
+  const { userId, conversationId, send, finish, prompts } = await scenario();
+  const agent = await prisma.agent.create({
+    data: { userId, name: "Test agent", baseModel: "ollama:test", settings: {}, tools: ["web_search"], maxToolCalls: 9 },
+  });
+  const agentId = agent.id;
+  expect(await send("first", false, { agentId })).toHaveProperty("job");
+  expect(await send("second", false, { agentId, maxToolCalls: 2 })).toHaveProperty("queued");
+  expect(await send("third", false, { agentId, maxToolCalls: 0 })).toHaveProperty("queued");
+  expect(await prisma.conversation.findUnique({ where: { id: conversationId } })).toHaveProperty("maxToolCalls", 0);
+
+  await finish(0);
+  await finish(1);
+  await finish(2);
+  await vi.waitFor(() => expect(isRunning(conversationId)).toBe(false));
+  expect(prompts[0]).toContain("You have 9 tool calls");
+  expect(prompts[1]).toContain("You have 2 tool calls");
+  expect(prompts[2]).toContain("There is no limit on tool calls");
+  expect(await prisma.agent.findUnique({ where: { id: agentId } })).toHaveProperty("maxToolCalls", 9);
 });
