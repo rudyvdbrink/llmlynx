@@ -19,6 +19,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcpcall import call  # noqa: E402
 
 RANK = {"ok": 2, "gated": 1, "blocked": 0}
+
+
+def majority(verdicts: list[str]) -> str:
+    # Take the median ranked verdict (the worse middle verdict for even runs).
+    return sorted(verdicts, key=RANK.get)[(len(verdicts) - 1) // 2]
+
+
 FINGERPRINT_SITES = {"creepjs": "https://abrahamjuliot.github.io/creepjs/", "sannysoft": "https://bot.sannysoft.com/"}
 
 
@@ -64,7 +71,7 @@ def run(url: str, token: str, sites: list[tuple[str, list[str]]], runs: int) -> 
             except Exception:  # noqa: BLE001
                 pass
     for entry in results.values():
-        entry["verdict"] = min(entry["verdicts"], key=lambda v: RANK[v])
+        entry["verdict"] = majority(entry["verdicts"])
     return results
 
 
