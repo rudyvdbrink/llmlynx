@@ -209,6 +209,12 @@ export function redactView(messages: ViewMessage[], redactor: Redactor): ViewMes
   );
 }
 
+export function fileOptions({ target, tools, vision, contextTokens }: ChatSetup) {
+  if (!target.agent) return undefined;
+  const has = (name: string) => tools.some((t) => t.name === name);
+  return { vision, textBudget: fileTextBudget(contextTokens), readFile: has("read_file"), viewPages: has("view_pdf_pages") };
+}
+
 /**
  * The conversation as the model of `setup` gets it, read from the database,
  * with its system prompt. Like the system prompt, it comes from the server,
@@ -216,12 +222,9 @@ export function redactView(messages: ViewMessage[], redactor: Redactor): ViewMes
  * a secret was saved.
  */
 export async function chatView(conversationId: string, setup: ChatSetup): Promise<ViewMessage[]> {
-  const { tools, vision, contextTokens, systemPrompt } = setup;
-  const has = (name: string) => tools.some((t) => t.name === name);
+  const { tools, systemPrompt } = setup;
   const history = await loadView(conversationId, {
-    files: setup.target.agent
-      ? { vision, textBudget: fileTextBudget(contextTokens), readFile: has("read_file"), viewPages: has("view_pdf_pages") }
-      : undefined,
+    files: fileOptions(setup),
     tools: tools.map((t) => t.name),
   });
   return redactView([...(systemPrompt !== null ? [{ role: "system" as const, content: systemPrompt }] : []), ...history], setup.secrets.redactor);

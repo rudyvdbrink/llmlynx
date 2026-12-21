@@ -57,10 +57,15 @@ export type ToolStep = {
 // still be taken back, as nothing was said since.
 export type Checkpoint = { id: string; summary: string; by: "user" | "auto"; canUndo?: boolean };
 
+// A queued user message delivered between tool rounds. The queue id links the
+// live event to the pending bubble, even when the POST response arrives late.
+export type Interjection = { id: string; requestId?: string; content: string; commands: string[]; files?: FileCard[] };
+
 // What a model did while it worked on a reply, in order: its reasoning, the
 // text it wrote to the user, the tools it called, and the checkpoints that
 // were made while it worked. See lib/trace.ts.
 export type TraceItem =
+  | { kind: "user"; message: Interjection }
   | { kind: "reasoning"; text: string }
   | { kind: "text"; text: string }
   | { kind: "tool"; step: ToolStep }
@@ -99,8 +104,8 @@ export type ContextFill = { used: number; full: number };
 // job's own steps; `requestId` is that of the send that started it.
 export type JobInfo = { id: string; kind: "reply" | "compact"; after: number; requestId?: string };
 
-// A message the user sent while a reply ran, which is sent when the
-// conversation's job ends (see server/chat/runtime/queue.ts). `error` says why it
+// A message waiting for a tool batch or the job to finish.
+// See server/chat/runtime/queue.ts. `error` says why it
 // could not be sent then: it waits until the user cancels it.
 export type QueueItem = { id: string; content: string; files?: FileCard[]; error?: string; requestId?: string };
 

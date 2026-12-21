@@ -1,6 +1,6 @@
 // What starts the jobs of a conversation (see jobs.ts): a message the user
 // sends (POST /api/chat) starts a reply, or, while a job of the conversation
-// runs, waits in its queue (see queue.ts) until that ends; /compact starts a
+// runs, waits in its queue until a tool batch or the job ends. /compact starts a
 // compaction. When a job ends, the next queued message of the user's
 // conversations is sent, as far as MAX_REPLIES_PER_USER allows. All of this
 // happens in turn per user, so two sends never both start a reply, and a
@@ -18,7 +18,9 @@ import { textBudget } from "@/server/tools/definitions";
 import { attachAccept, hasFileTools } from "@/server/tools/policy";
 import { fileProblem, type FileCard } from "@/lib/files";
 import { parseSelection, toSelection } from "@/lib/selection";
-import type { Checkpoint, JobInfo, QueueItem } from "@/lib/types";
+import type { Checkpoint, Interjection, JobInfo, QueueItem } from "@/lib/types";
+import { interjectionView } from "../context/view";
+import type { StreamRequest } from "../providers/stream";
 import { createBudget } from "../context/budget";
 import { makeCheckpoint, SummaryFailed } from "../context/checkpoint";
 import type { ContextConfig } from "../context/context";
@@ -50,7 +52,7 @@ import {
   takeQueued,
   type Queued,
 } from "./queue";
-import { askModel, chatSetup, chatView, chatWindow, resolveTarget, type ChatSetup, type Target } from "./target";
+import { askModel, chatSetup, chatView, chatWindow, fileOptions, redactView, resolveTarget, type ChatSetup, type Target } from "./target";
 import type { EffortValue } from "@/lib/effort";
 
 /** Why a send or a compaction was refused, with its HTTP status. */
@@ -114,6 +116,71 @@ function afterPreparing(
   });
 }
 
+async function draftsFor(userId: string, conversationId: string, setup: ChatSetup, ids: string[]) {
+  if (!ids.length) return null;
+  const accept = attachAccept(setup.capabilities);
+  const current = await currentFiles(conversationId);
+  return {
+    userId, ids,
+    problem: (file: { name: string; size: number }) => fileProblem(accept, file),
+    room: (files: { name: string; size: number }[]) => roomError(current, files),
+  };
+}
+
+async function attachMemory(conversationId: string, messageId: string, setup: ChatSetup) {
+  const memory = await workingMemory(conversationId, setup.tools);
+  await saveMemory(messageId, memory && memory !== (await memoryInView(conversationId, messageId)) ? memory : null);
+}
+
+/** Take messages in order, serialised with sends, cancellation and Stop. A change of agent
+ * starts a separate reply. File conversion runs outside the lock so it can be stopped. */
+function interjections(userId: string, conversationId: string, setup: ChatSetup): NonNullable<StreamRequest["afterTools"]> {
+  return async ({ signal, send }) => {
+    const ids: string[] = [];
+    while (!signal.aborted) {
+      const delivered = await inTurn(userId, async () => {
+        if (signal.aborted) return null;
+        const next = await nextQueued(conversationId);
+        if (!next || next.error || next.model !== setup.target.modelKey) return null;
+        const drafts = await draftsFor(userId, conversationId, setup, next.files.map((file) => file.id));
+        const content = setup.secrets.redactor.text(next.content);
+        const skills = await commandSkills(userId, content);
+        let messageId: string;
+        try {
+          const saved = await saveUserMessage(conversationId, content, next.model, next.requestId, drafts, undefined, {
+            queueId: next.id, skills,
+          });
+          messageId = saved.messageId;
+        } catch (error) {
+          if (!(error instanceof UploadRefused)) throw error;
+          await prisma.queuedMessage.update({ where: { id: next.id }, data: { error: error.message } });
+          await announceQueue(userId, conversationId);
+          return null;
+        }
+        const files = drafts ? await messageFiles(messageId) : [];
+        const interjection: Interjection = {
+          id: next.id, content, commands: skills.map((skill) => skill.command),
+          ...(next.requestId ? { requestId: next.requestId } : {}),
+          ...(files.length ? { files } : {}),
+        };
+        send({ interjection });
+        await announceQueue(userId, conversationId);
+        return { messageId, files };
+      });
+      if (!delivered) break;
+      ids.push(delivered.messageId);
+      if (delivered.files.length) {
+        send({ status: "reading" });
+        await prepareMessageFiles(delivered.messageId, setup.vision, signal);
+        send({ status: "thinking" });
+      }
+    }
+    if (!ids.length || signal.aborted) return [];
+    await attachMemory(conversationId, ids[ids.length - 1], setup);
+    return redactView(await interjectionView(ids, fileOptions(setup)), setup.secrets.redactor);
+  };
+}
+
 /**
  * Stores the user's message and starts the reply to it. Throws UploadRefused
  * when one of its drafts may not be sent. Runs in the user's turn, with no
@@ -140,14 +207,7 @@ async function startReply({
 }): Promise<JobInfo> {
   const { agent, kind, model } = target;
   const { tools, vision, maxToolCalls } = setup;
-  const accept = attachAccept(setup.capabilities);
-
-  // The drafts move into the message, unless one may not be sent: decided here, not by the client
-  const problem = (file: { name: string; size: number }) => fileProblem(accept, file);
-  // The chat's sandbox holds 100 MB at most, attached files included
-  const current = uploads.length ? await currentFiles(conversationId) : [];
-  const room = (files: { name: string; size: number }[]) => roomError(current, files);
-  const sent = uploads.length ? { userId, ids: uploads, problem, room } : null;
+  const sent = await draftsFor(userId, conversationId, setup, uploads);
   const { messageId, position } = await saveUserMessage(conversationId, message, target.modelKey, requestId, sent, keepMaxToolCalls);
   // A message with the slash commands of the user's skills gives the model those skills
   await saveCommandSkills(messageId, await commandSkills(userId, message));
@@ -177,12 +237,12 @@ async function startReply({
       tools,
       maxToolCalls,
       forAgent: !!agent,
+      afterTools: interjections(userId, conversationId, setup),
       toolContext: { userId, textBudget: textBudget(setup.contextTokens), conversationId, vision, security, secrets: setup.secrets, skills: setup.skills },
     };
     // The working memory goes out with the user's message, and stays with it. A message only gets a
     // copy when it changed: the model has the one before in view
-    const memory = await workingMemory(conversationId, tools);
-    await saveMemory(messageId, memory && memory !== (await memoryInView(conversationId, messageId)) ? memory : null);
+    await attachMemory(conversationId, messageId, setup);
     // The conversation so far, ending with the new message
     const view = await chatView(conversationId, setup);
     const context: ContextConfig = { conversationId, tools, security, window: setup.window };
@@ -310,7 +370,8 @@ export async function sendMessage({
       if (running?.requestId === requestId) return { conversationId, job: running };
       const queued = await findQueued(conversationId, requestId);
       if (queued) return { conversationId, queued };
-      if (retry && (await hasRequest(conversationId, requestId))) return { conversationId, delivered: true };
+      // An interjection in the current job has its own request id, distinct from the job's.
+      if ((retry || running) && (await hasRequest(conversationId, requestId))) return { conversationId, delivered: true };
       // The message before the queue again, after its reply failed: in its own place, before the queue
       if (!retry && !running && (await isLastRequest(conversationId, requestId))) {
         if (runningCount(userId) >= MAX_REPLIES_PER_USER) return { error: TOO_MANY, status: 429 };
@@ -323,7 +384,7 @@ export async function sendMessage({
       }
     }
 
-    // After the job that runs, and after the messages that wait for it
+    // Wait for the next tool batch or the end of the job, behind any earlier sends.
     if (running || (await hasQueue(conversationId))) {
       const files = uploads.length ? await draftCards(userId, uploads) : [];
       if (!files) return { error: "A file of the message is no longer there. Attach it again.", status: 400 };

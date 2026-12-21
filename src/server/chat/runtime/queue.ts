@@ -1,5 +1,5 @@
 // The messages a user sends to a conversation while a job of it runs (see
-// jobs.ts) wait here, oldest first, and are sent when it ends (see send.ts).
+// jobs.ts) wait here, oldest first, for the next tool batch or job to end.
 // Their files stay drafts until then. One that cannot be sent when its turn
 // comes, such as to an agent that was deleted, keeps why, and the ones after
 // it wait with it, until the user takes it back.

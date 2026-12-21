@@ -104,10 +104,14 @@ export async function saveUserMessage(
   requestId: string | null = null,
   uploads: UploadsToSend | null = null,
   maxToolCalls?: number,
+  interjection?: { queueId: string; skills: GivenSkill[] },
 ): Promise<{ messageId: string; position: number; resent: boolean }> {
   return prisma.$transaction(
     async (tx) => {
-      if (requestId) {
+      if (interjection) {
+        // The queue entry, drafts and transcript change together, including on a server restart.
+        await tx.queuedMessage.delete({ where: { id: interjection.queueId, conversationId } });
+      } else if (requestId) {
         const last = await tx.message.findFirst({
           where: { conversationId, role: "user" },
           orderBy: { position: "desc" },
@@ -137,7 +141,9 @@ export async function saveUserMessage(
           position,
           role: "user",
           content,
-          ...(requestId ? { metadata: { requestId } } : {}),
+          metadata: interjection
+            ? { requestId, interjection: interjection.queueId, skills: interjection.skills }
+            : requestId ? { requestId } : undefined,
           ...(files.length
             ? {
                 attachments: {

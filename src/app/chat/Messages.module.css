@@ -33,7 +33,7 @@
   border-radius: 8px 8px 2px 8px;
 }
 
-/* A message that waits for the reply to end (see MessageList.tsx): a quiet
+/* A message waiting for delivery (see MessageList.tsx): a quiet
    note below its text, and a quiet link that takes it back */
 .queuedNote {
   display: flex;
@@ -64,7 +64,8 @@
 .queuedFiles:first-child { margin-top: 0; }
 .queuedFile { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 13px; }
 
-.messageRow.bot .bubble {
+.messageRow.bot > .bubble,
+.messageRow.bot .part > .bubble {
   background: transparent;
   border: none;
   box-shadow: none;
@@ -350,20 +351,53 @@
   padding-left: 8px;
 }
 .textPart { --dot-y: 21.5px; }
+.interjection { padding-block: 4px; padding-left: 16px; }
 
-/* Each part draws the line through its own height, from the first dot to the last */
-.part::before {
+/* The lines above and below each dot can change style independently. */
+.part::before,
+.part::after {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
   left: calc(var(--dot-x) - 0.5px);
   width: 1px;
   background: var(--timeline-line);
 }
-.part:first-child::before { top: var(--dot-y); }
-.part:last-child::before { bottom: auto; height: var(--dot-y); }
-.part:only-child::before { display: none; }
+.part::before { top: 0; height: min(100%, var(--dot-y)); }
+.part::after { top: calc(var(--dot-y) + 6px); bottom: 0; }
+.part:first-child::before,
+.part:last-child::after { display: none; }
+
+/* One repeating pattern for the whole reply keeps the 5px spacing across
+   row boundaries, including when a message wraps or the chain folds. */
+.timeline:has(> .interjection) {
+  isolation: isolate;
+  --timeline-line: color-mix(in srgb, var(--muted) 28%, var(--bg));
+  background: radial-gradient(circle, color-mix(in srgb, var(--muted) 55%, transparent) 0.9px, transparent 1.1px)
+              calc(var(--dot-x) - 1px) top / 2px 5px repeat-y;
+}
+/* Solid sections cover the pattern. End the line at the outer markers. */
+.timeline:has(> .interjection) > .part::before,
+.timeline:has(> .interjection) > .part::after {
+  z-index: -1;
+  box-shadow: -1px 0 var(--bg), 1px 0 var(--bg);
+}
+.timeline:has(> .interjection) > .part:first-child::before,
+.timeline:has(> .interjection) > .part:last-child::after {
+  display: block;
+  background: var(--bg);
+}
+.timeline:has(> .interjection) > .part::after { top: var(--dot-y); }
+.timeline:has(> .interjection) > .livePart::after { top: calc(var(--dot-y) - 10px); }
+
+/* Reveal the continuous dots only between the markers around user input. */
+.interjection::before,
+.interjection::after,
+.part:has(+ .interjection)::after,
+.interjection + .part::before,
+.timeline:has(> .interjection):has(> .folded) > .part:first-child::after,
+.timeline:has(> .interjection):has(> .folded) > .part:last-child::before {
+  display: none;
+}
 
 /* A ring of the page's colour keeps the line clear of the dot */
 .dot {
@@ -412,7 +446,7 @@
 }
 
 /* The text of a part; the room for the copy button is below the last one (.replyEnd) */
-.messageRow.bot .part .bubble { padding-bottom: 0; }
+.messageRow.bot .part > .bubble { padding-bottom: 0; }
 
 /* Below the parts, in line with their text: the files the agent made, and the copy button */
 .messageRow.bot .replyEnd {

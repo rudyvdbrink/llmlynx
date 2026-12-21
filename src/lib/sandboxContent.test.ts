@@ -25,6 +25,11 @@ describe("hasSandboxContent", () => {
     expect(hasSandboxContent(chat({ role: "user", content: "here", files: file(name, mimeType) }, { role: "assistant", content: "thanks" }))).toBe(true);
   });
 
+  it("includes files attached between tool rounds", () => {
+    const message = { id: "q", content: "", commands: [], files: file("note.txt", "text/plain") };
+    expect(hasSandboxContent([{ trace: [step("web_search"), { kind: "user", message }] }])).toBe(true);
+  });
+
   it("is true when a reply made a file", () => {
     expect(
       hasSandboxContent(

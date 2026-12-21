@@ -35,7 +35,7 @@ async function ownConversation(id: string) {
 export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const own = await ownConversation(id);
-  if ("error" in own) return own.error;
+  if (own.error) return own.error;
 
   const body = await readJsonObject(req);
   const keep = (optionalString(body.keep) ?? "").trim().slice(0, MAX_KEEP);
@@ -50,7 +50,7 @@ export async function POST(req: Request, ctx: Ctx) {
 export async function DELETE(_req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const own = await ownConversation(id);
-  if ("error" in own) return own.error;
+  if (own.error) return own.error;
   if (isRunning(id)) return jsonError(RUNNING, 409);
   if (!(await undoCheckpoint(id))) return jsonError("This can no longer be taken back.", 409);
   return new NextResponse(null, { status: 204 });

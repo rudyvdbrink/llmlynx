@@ -13,8 +13,8 @@ export const runtime = "nodejs";
 // Sends the user's message to a conversation (a new one without
 // `conversationId`). The reply runs on the server as a job, apart from this
 // request (see server/chat/runtime/jobs.ts), and the chat follows it over /api/live.
-// While a job of the conversation runs, the message waits in its queue and is
-// sent when that ends (see server/chat/runtime/send.ts).
+// While a job runs, the message waits for its next completed tool batch or
+// the end of the job (see server/chat/runtime/send.ts).
 // `model` is a selection ("ollama:<name>" | "openai:<name>" | "openrouter:<name>")
 // or a plain Ollama model name; `agentId` picks an agent instead. Each user's
 // own Ollama server and API keys are used.

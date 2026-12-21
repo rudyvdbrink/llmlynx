@@ -175,6 +175,7 @@ export async function runToolLoop<Turn extends ModelTurn>({
   sendImages,
   sendPause,
   sendError,
+  afterTools,
   view,
   context = null,
   nextTurn,
@@ -196,6 +197,8 @@ export async function runToolLoop<Turn extends ModelTurn>({
    */
   sendPause: (pause: { id: string; tool: string; source: string; kind?: "approval" }) => void;
   sendError: (message: string) => void;
+  /** Append pending user input only after every call has a result, even on the last allowed round. */
+  afterTools?: () => Promise<ViewMessage[]>;
   /** The conversation the model gets, its system prompt included. The steps of the reply are added to it. */
   view: ViewMessage[];
   /** Keeps `view` within the model's context window; null when the window is not known. */
@@ -520,5 +523,15 @@ export async function runToolLoop<Turn extends ModelTurn>({
       view.push(message);
       context?.addResult(message.content.length);
     }
+    if (isCancelled()) return;
+    if (afterTools) {
+      const inputs = await afterTools();
+      if (inputs.length) {
+        view.push(...inputs);
+        // The fallback's textForm already includes results before the newest user message.
+        allResults.length = 0;
+      }
+    }
+    if (isCancelled()) return;
   }
 }

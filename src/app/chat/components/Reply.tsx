@@ -5,6 +5,7 @@ import styles from "../Messages.module.css";
 import timelineStyles from "../Timeline.module.css";
 import { ChevronRightIcon } from "@/components/icons";
 import MarkdownMessage from "./MarkdownMessage";
+import UserMessage from "./UserMessage";
 import CopyButton from "./CopyButton";
 import Thinking, { useShowToolCall } from "./Thinking";
 import FileCards from "./FileCards";
@@ -19,15 +20,15 @@ const errorNote = (error: string) => `*(Error: ${error})*`;
 const NO_ITEMS: TraceItem[] = [];
 const NO_FILES: FileCard[] = [];
 
-// A part of a reply: text the model wrote to the user, or what it did between two such texts
-type Part = { kind: "text"; text: string } | { kind: "thinking"; items: TraceItem[] };
+type Bubble = Extract<TraceItem, { kind: "text" | "user" }>;
+type Part = Bubble | { kind: "thinking"; items: Exclude<TraceItem, Bubble>[] };
 
 /** The reply's trace in parts, in order, with why it failed as text at its end. */
 function partsOf(trace: TraceItem[], error?: string): Part[] {
   const parts: Part[] = [];
   for (const item of trace) {
     const last = parts[parts.length - 1];
-    if (item.kind === "text") parts.push({ kind: "text", text: item.text });
+    if (item.kind === "text" || item.kind === "user") parts.push(item);
     else if (last?.kind === "thinking") last.items.push(item);
     else parts.push({ kind: "thinking", items: [item] });
   }
@@ -104,7 +105,7 @@ function Reply({ msg, live, status }: { msg: DisplayMessage; live: boolean; stat
   );
   // Until its text starts, and between its texts, the reply shows what the model is doing
   const waiting = live && parts[parts.length - 1]?.kind !== "text";
-  const shown: Part[] = waiting && !parts.length ? [{ kind: "thinking", items: [] }] : parts;
+  const shown: Part[] = waiting && parts.at(-1)?.kind !== "thinking" ? [...parts, { kind: "thinking", items: [] }] : parts;
 
   const chain = useMemo(() => (live ? null : chainOf(parts)), [live, parts]);
   const [chainOpen, setChainOpen] = useState(false);
@@ -113,59 +114,67 @@ function Reply({ msg, live, status }: { msg: DisplayMessage; live: boolean; stat
   useShowToolCall(chain ?? NO_ITEMS, openChain);
 
   return (
-    <ReplyImagesContext.Provider value={imagesOfText}>
-      <div className={`${styles.messageRow} ${styles.bot}`}>
-        {viewing !== null && viewerImages[viewing] && (
-          <ImageViewer images={viewerImages} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
-        )}
-        <div className={styles.timeline}>
-          {chain && (
-            <div key="chain" className={styles.part}>
-              <span className={`${styles.dot} ${dotOf(chain)}`} />
-              <div className={timelineStyles.thinking}>
-                <button
-                  type="button"
-                  className={timelineStyles.thinkingToggle}
-                  aria-expanded={chainOpen}
-                  onClick={() => setChainOpen((o) => !o)}
-                >
-                  <ChevronRightIcon className={timelineStyles.thinkingChevron} />
-                  {chainOpen ? "Hide chain of thought" : "Show chain of thought"}
-                </button>
-              </div>
+    <div className={`${styles.messageRow} ${styles.bot}`}>
+      {viewing !== null && viewerImages[viewing] && (
+        <ImageViewer images={viewerImages} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
+      )}
+      <div className={styles.timeline}>
+        {chain && (
+          <div key="chain" className={styles.part}>
+            <span className={`${styles.dot} ${dotOf(chain)}`} />
+            <div className={timelineStyles.thinking}>
+              <button
+                type="button"
+                className={timelineStyles.thinkingToggle}
+                aria-expanded={chainOpen}
+                onClick={() => setChainOpen((o) => !o)}
+              >
+                <ChevronRightIcon className={timelineStyles.thinkingChevron} />
+                {chainOpen ? "Hide chain of thought" : "Show chain of thought"}
+              </button>
             </div>
-          )}
-          {shown.map((part, i) => {
-            const last = i === shown.length - 1;
-            // The parts in the chain fold away, each in its place, so that none of them renders anew
-            const chained = chain && !last ? `${styles.chained} ${chainOpen ? "" : styles.folded}` : "";
-            if (part.kind === "text") {
-              return (
-                <div key={`text${i}`} className={`${styles.part} ${styles.textPart} ${chained}`}>
-                  {shown.length > 1 && <span className={`${styles.dot} ${styles.dotText} ${live && last ? styles.dotLive : ""}`} />}
-                  <div className={styles.bubble}>
-                    <MarkdownMessage content={part.text} />
-                  </div>
-                </div>
-              );
-            }
-            const current = waiting && last;
-            return (
-              <div key={`thinking${i}`} className={`${styles.part} ${current ? styles.livePart : ""} ${chained}`}>
-                {!current && <span className={`${styles.dot} ${dotOf(part.items)}`} />}
-                <Thinking trace={part.items} status={current ? status : "done"} />
-              </div>
-            );
-          })}
-        </div>
-        {(!waiting || !!msg.content) && (
-          <div className={`${styles.bubble} ${styles.replyEnd}`}>
-            {!!cards.length && <FileCards files={cards} onOpenImage={openImage} />}
-            {!live && <CopyButton className={styles.messageCopyBtn} label="Copy response" getText={() => msg.content} />}
           </div>
         )}
+        {shown.map((part, i) => {
+          // Only the assistant's work folds away. The user's messages stay in order.
+          if (part.kind === "user") {
+            return (
+              <div key={part.message.id} className={`${styles.part} ${styles.interjection}`}>
+                <UserMessage {...part.message} />
+              </div>
+            );
+          }
+          const last = i === shown.length - 1;
+          // The parts in the chain fold away, each in its place, so that none of them renders anew
+          const chained = chain && !last ? `${styles.chained} ${chainOpen ? "" : styles.folded}` : "";
+          if (part.kind === "text") {
+            return (
+              <div key={`text${i}`} className={`${styles.part} ${styles.textPart} ${chained}`}>
+                {shown.length > 1 && <span className={`${styles.dot} ${styles.dotText} ${live && last ? styles.dotLive : ""}`} />}
+                <div className={styles.bubble}>
+                  <ReplyImagesContext.Provider value={imagesOfText}>
+                    <MarkdownMessage content={part.text} />
+                  </ReplyImagesContext.Provider>
+                </div>
+              </div>
+            );
+          }
+          const current = waiting && last;
+          return (
+            <div key={`thinking${i}`} className={`${styles.part} ${current ? styles.livePart : ""} ${chained}`}>
+              {!current && <span className={`${styles.dot} ${dotOf(part.items)}`} />}
+              <Thinking trace={part.items} status={current ? status : "done"} />
+            </div>
+          );
+        })}
       </div>
-    </ReplyImagesContext.Provider>
+      {(!waiting || !!msg.content) && (
+        <div className={`${styles.bubble} ${styles.replyEnd}`}>
+          {!!cards.length && <FileCards files={cards} onOpenImage={openImage} />}
+          {!live && <CopyButton className={styles.messageCopyBtn} label="Copy response" getText={() => msg.content} />}
+        </div>
+      )}
+    </div>
   );
 }
 

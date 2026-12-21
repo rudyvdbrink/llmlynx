@@ -122,13 +122,24 @@ export function toDisplayMessages(rows: Row[], cards: Map<string, FileCard> = ne
       continue;
     }
     if (row.role === "user") {
-      reply = null;
       const files = filesOf(row);
+      const commands = givenSkills(row.metadata).map((skill) => skill.command);
+      const meta = row.metadata as { interjection?: string; requestId?: string } | null;
+      if (reply && meta?.interjection) {
+        const message = {
+          id: meta.interjection, content: row.content, commands,
+          ...(meta.requestId ? { requestId: meta.requestId } : {}),
+          ...(files.length ? { files } : {}),
+        };
+        reply.trace.push({ kind: "user", message });
+        continue;
+      }
+      reply = null;
       out.push({
         id: row.id,
         role: row.role as Role,
         content: row.content,
-        commands: givenSkills(row.metadata).map((skill) => skill.command),
+        commands,
         ...(files.length ? { files } : {}),
         createdAt: row.createdAt.toISOString(),
       });

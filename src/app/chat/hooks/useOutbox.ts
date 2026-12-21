@@ -36,6 +36,8 @@ export type LocalSend = {
   tried: boolean;
   // The user took it back while it was on its way: once it is queued there, it is taken out again
   cancelled?: boolean;
+  // The job stream confirmed delivery before the POST completed.
+  delivered?: boolean;
 };
 
 // The sends of this tab that wait for the connection, kept while the chat page is not open
@@ -93,13 +95,22 @@ export function useOutbox(
     setQueue(items);
   }, []);
 
-  const onStarted = useCallback((requestId?: string) => {
+  const onStarted = useCallback((requestId?: string, queueId?: string) => {
+    const queued = queueId && queueRef.current.find((item) => item.id === queueId);
+    // Capture the original file identities before releasing the browser copies.
+    const files = queued ? queued.files?.flatMap((card) => queuedFiles.current.get(card.id) ?? []) : undefined;
+    if (queued) {
+      showQueue(queueRef.current.filter((item) => item.id !== queueId));
+    }
     const waiting = outbox.findIndex((item) => item.requestId === requestId);
     if (waiting >= 0) {
-      outbox.splice(waiting, 1);
+      const [item] = outbox.splice(waiting, 1);
+      item.delivered = true;
       bumpOutbox();
+      return item.files.map(({ file }) => file);
     }
-  }, [bumpOutbox]);
+    return files ?? [];
+  }, [bumpOutbox, showQueue]);
   const hasWaiting = useCallback((id: string) => queueRef.current.length > 0 || outbox.some((o) => o.conversationId === id), []);
 
   // Set below: sends the outbox again
@@ -137,6 +148,7 @@ export function useOutbox(
           }),
         });
       } catch {
+        if (item.delivered) return;
         if (item.cancelled) {
           const at = outbox.indexOf(item);
           if (at >= 0) outbox.splice(at, 1);
@@ -152,6 +164,8 @@ export function useOutbox(
         scheduleOutbox();
         return;
       }
+      const data = (res.ok ? await res.json().catch(() => ({})) : {}) as { job?: JobInfo; queued?: QueueItem; delivered?: boolean };
+      if (item.delivered) return;
       const here = conv.current === item.conversationId;
       const at = outbox.indexOf(item);
       if (at >= 0) outbox.splice(at, 1);
@@ -165,7 +179,6 @@ export function useOutbox(
         }
         return;
       }
-      const data = (await res.json().catch(() => ({}))) as { job?: JobInfo; queued?: QueueItem; delivered?: boolean };
       if (item.cancelled && !data.queued) setTimeout(() => takenBack.delete(item.requestId), 5_000);
       if (data.queued && item.cancelled) {
         // Taken back on its way: out of the queue again, quietly
