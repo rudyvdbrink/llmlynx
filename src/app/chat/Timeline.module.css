@@ -55,6 +55,8 @@
 /* Each delegated task branches off the current batch and opens independently. */
 .agentBranch {
   position: relative;
+  /* Keeps the open trace's bottom margin inside, so the line to the next agent has no gap */
+  display: flow-root;
   padding-left: 21px;
 }
 .agentBranch::before,
@@ -88,7 +90,10 @@
   cursor: pointer;
   text-align: left;
 }
-.agentToggle:hover, .agentToggle:focus-visible { background: var(--row-hover); }
+.agentToggle:focus-visible { background: var(--row-hover); }
+@media (hover: hover) {
+  .agentToggle:hover { background: var(--row-hover); }
+}
 .agentToggle[aria-expanded="true"] .thinkingChevron { transform: rotate(90deg); }
 .agentName {
   max-width: 50%;
