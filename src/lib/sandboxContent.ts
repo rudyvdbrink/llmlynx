@@ -12,7 +12,8 @@ import type { DisplayMessage } from "./types";
 export function hasSandboxContent(messages: Pick<DisplayMessage, "trace" | "files">[]): boolean {
   return messages.some(
     (m) => !!m.files?.length || m.trace?.some((item) =>
-      item.kind === "user" ? !!item.message.files?.length : item.kind === "tool" && (SANDBOX_TOOL_NAMES as string[]).includes(item.step.name)
+      item.kind === "user" ? !!item.message.files?.length : item.kind === "tool" &&
+        ((SANDBOX_TOOL_NAMES as string[]).includes(item.step.name) || (!!item.step.subagent && hasSandboxContent([item.step.subagent])))
     )
   );
 }

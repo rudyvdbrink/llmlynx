@@ -148,6 +148,7 @@
 .checkRowOff .checkRowLabel,
 .checkRowOff svg { opacity: 0.55; }
 .checkRowLabel { flex: none; max-width: 100%; overflow-wrap: anywhere; }
+.subagentList .checkRowLabel { max-width: 60%; }
 .checkRowDetail,
 .checkRowReason {
   min-width: 0;

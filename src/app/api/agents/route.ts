@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma, isUniqueConstraintError } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/auth/session";
-import { AGENT_SELECT, agentNameError, DUPLICATE_NAME_MESSAGE, storedBaseModel } from "@/server/agents";
+import { AGENT_SELECT, agentNameError, DUPLICATE_NAME_MESSAGE, storedBaseModel, subagentSettings } from "@/server/agents";
 import { jsonError, optionalString, readJsonObject } from "@/server/http";
 import { validateAgentSettings } from "@/lib/agentSettings";
 import { validateAgentSecrets, validateAgentTools, validateMaxToolCalls } from "@/lib/agentTools";
@@ -34,7 +34,7 @@ export async function GET() {
 // POST /api/agents -> create a new agent
 // body: { name: string, baseModel: string, systemPrompt?: string, settings?: AgentSettings,
 //        tools?: AgentToolName[], maxToolCalls?: number, secrets?: string[] (ids of the user's secrets),
-//        skills?: string[] (ids of the user's skills) }
+//        skills?: string[] (ids of the user's skills), subagents?: string[], maxSubagents?: number }
 // `baseModel` is a selection of a provider's model, or a plain Ollama model name.
 // Tools are off unless the body turns them on.
 export async function POST(req: Request) {
@@ -60,6 +60,8 @@ export async function POST(req: Request) {
   if (!secrets.ok) return jsonError(secrets.message, 400);
   const skills = validateAgentSkills(body.skills);
   if (!skills.ok) return jsonError(skills.message, 400);
+  const delegation = await subagentSettings(user.id, body);
+  if (delegation.error) return jsonError(delegation.error, 400);
 
   try {
     const agent = await prisma.agent.create({
@@ -71,6 +73,7 @@ export async function POST(req: Request) {
         settings: settings.value,
         tools: tools.value,
         maxToolCalls: maxToolCalls.value,
+        ...delegation.data,
         secrets: await ownSecretIds(user.id, secrets.value),
         skills: await ownSkillIds(user.id, skills.value),
       },

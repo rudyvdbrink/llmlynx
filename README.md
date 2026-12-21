@@ -69,6 +69,9 @@ Settings are in `.env`, which setup creates from `.env.example` with its secrets
 | `ALLOWED_SIGNUP_EMAILS` | Comma-separated emails that may sign up. Empty allows everyone |
 | `SYSTEM_PROMPT` | Default system prompt for Ollama models and agents |
 | `OLLAMA_URL` | Default Ollama server, if it does not run on `http://localhost:11434`. Users can set their own |
+| `OLLAMA_PARALLEL_SUBAGENTS` | Allow concurrent Ollama subagents. Defaults to `false` |
+| `OPENAI_PARALLEL_SUBAGENTS` | Allow concurrent OpenAI subagents. Defaults to `true` |
+| `OPENROUTER_PARALLEL_SUBAGENTS` | Allow concurrent OpenRouter subagents. Defaults to `true` |
 
 
 ### Model providers
@@ -106,6 +109,14 @@ Custom agents can search the web, read pages, browse them in a real browser, tak
 | Git | Clones public repositories over HTTPS into the chat's sandbox, and runs git on them: history, diffs, branches, commits, merges and pulls. Nothing can be pushed | a model that can call tools |
 
 An agent with any tool that works on files can also give you a file of its sandbox, as a card below its reply.
+
+### Subagents
+
+On the **Agents** page, open **Subagents** and select which agents this agent can call. Each saved agent uses its own model, instructions, tools, settings and secrets. **Custom** starts a fresh copy of the calling agent. The default limit is three calls per reply, including nested calls. Each delegation also counts as a tool call for the caller.
+
+Each subagent starts with just the assigned query and its configured instructions. Only the query and final answer enter the caller's chat history for the model. Expand a subagent in the chat to see its progress, tool calls and any reasoning the provider shares. API charges count toward the chat total.
+
+For example, give a subagent **Read files** and ask it to summarize an uploaded report by name. The agents share the chat's files. If another agent changes a file during the task, a rejected edit tells the agent to read the current file before retrying. Each subagent gets its own temporary browser session.
 
 ### The sandbox
 

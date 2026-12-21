@@ -47,7 +47,7 @@ export const MEMORY_TOOLS: ToolSpec[] = [
       if (typeof number !== "number" || number < 0) return failure("result must be the number of an earlier result.");
       const start = checkStart(args.start);
       if ("error" in start) return failure(start.error);
-      const where = { conversationId: ctx.conversationId, role: "tool" as const };
+      const where = { conversationId: ctx.conversationId, subagentRunId: ctx.subagentRunId ?? null, role: "tool" as const };
       let step = await prisma.message.findFirst({ where: { ...where, position: number }, select: { content: true, metadata: true } });
       if (!step) return failure(`there is no result ${number} in this conversation.`);
       // A second copy of a result refers to the first, which holds the text

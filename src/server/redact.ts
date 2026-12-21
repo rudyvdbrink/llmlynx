@@ -16,7 +16,7 @@ export const placeholder = (handle: string) => `[secret:${handle}]`;
 
 // The keys of the chat view's and the live stream's objects that hold text (messages, trace
 // items, tool steps, checkpoints, errors, titles); ids, names and the like are left as they are
-const TEXT_KEYS = new Set(["content", "thinking", "reasoning", "text", "label", "detail", "chunk", "source", "error", "summary", "title"]);
+const TEXT_KEYS = new Set(["content", "thinking", "reasoning", "text", "label", "detail", "chunk", "source", "error", "summary", "title", "query", "failure"]);
 
 /**
  * Text that streams in pieces, such as a model's reply: each piece comes out

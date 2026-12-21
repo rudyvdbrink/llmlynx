@@ -6,8 +6,11 @@
 // in the model's window.
 
 import { createHash } from "node:crypto";
+import { withChatLock } from "@/server/sandbox/lock";
+import type { AgentScope } from "./subagents";
 import { shownInChat, type FileCard } from "@/lib/files";
 import { isImageFile } from "@/lib/inlineImages";
+import { toolStepId } from "@/lib/trace";
 import type { ApprovalDecision, ToolStep } from "@/lib/types";
 import { currentFiles } from "@/server/files/store";
 import { notRun, runCode } from "@/server/sandbox/records";
@@ -167,6 +170,9 @@ export async function runToolLoop<Turn extends ModelTurn>({
   tools,
   maxToolCalls,
   toolContext,
+  scope,
+  sendEvent,
+  onAnswer,
   reply,
   signal,
   isCancelled,
@@ -184,6 +190,9 @@ export async function runToolLoop<Turn extends ModelTurn>({
   tools: ToolDefinition[];
   maxToolCalls: number;
   toolContext?: ChatToolContext;
+  scope?: AgentScope;
+  sendEvent?: (event: object) => void;
+  onAnswer?: (text: string) => void;
   reply: AssistantReply;
   signal: AbortSignal;
   isCancelled: () => boolean;
@@ -218,11 +227,18 @@ export async function runToolLoop<Turn extends ModelTurn>({
   async function callTool(
     call: StoredToolCall,
     refused: { result: ToolResult; note: string } | null,
-    sent: (text: string, error: boolean) => string
+    sent: (text: string, error: boolean) => string,
+    previous?: Promise<unknown>
   ): Promise<{ result: ToolResult; message: ToolMessage | null; stop: boolean }> {
     const def = tools.find((t) => t.name === call.name);
     const icon = def?.icon ?? "spanner";
-    sendTool({ id: call.id, name: call.name, icon, label: def?.label(call.arguments, "running") ?? call.name, state: "running" });
+    const subagent = call.subagent && {
+      ...call.subagent, query: typeof call.arguments.query === "string" ? call.arguments.query : "", trace: [], status: "queued" as const,
+    };
+    sendTool({
+      id: call.id, name: call.name, icon, label: def?.label(call.arguments, "running") ?? call.name, state: "running",
+      ...(subagent ? { subagent } : {}),
+    });
 
     // In a tainted chat, text that tried to instruct the model may try to get code run, or the sandbox's files sent
     // to a website: the user decides first
@@ -256,6 +272,7 @@ export async function runToolLoop<Turn extends ModelTurn>({
       sendTool({ id: call.id, approval });
     }
 
+    if (scope && def?.server === "browser" && !refused && approval?.decision !== "skip") scope.usedBrowser = true;
     const first: ToolResult = refused
       ? refused.result
       : approval?.decision === "skip"
@@ -277,9 +294,12 @@ export async function runToolLoop<Turn extends ModelTurn>({
             }
         : def
           ? // The results of one round share the room that is kept for them
-            await runTool(def, call.arguments, { ...toolContext!, textBudget: context?.resultChars() ?? toolContext!.textBudget, signal })
+            await runTool(def, call.arguments, {
+              ...toolContext!, textBudget: context?.resultChars() ?? toolContext!.textBudget, signal,
+              delegate: subagent && scope && sendEvent ? (args) => scope.delegate(subagent.runId, args, signal, sendEvent) : undefined,
+            })
           : { text: `Error: there is no tool named ${call.name}.`, images: [], files: [], error: true };
-    let { result, message, stepId } = await settle(first, { def, call, refused, sent, approval });
+    let { result, message, stepId } = await settle(first, { def, call, refused, sent, approval, previous });
 
     // The flagged content is withheld and stored as such; what happens next is the user's choice
     while (result.pause && result.security && session) {
@@ -323,6 +343,7 @@ export async function runToolLoop<Turn extends ModelTurn>({
       refused,
       sent,
       approval,
+      previous,
       replaces = false,
     }: {
       def: ToolDefinition | undefined;
@@ -330,9 +351,11 @@ export async function runToolLoop<Turn extends ModelTurn>({
       refused: { note: string } | null;
       sent: (text: string, error: boolean) => string;
       approval?: { decision: ApprovalDecision };
+      previous?: Promise<unknown>;
       replaces?: boolean;
     }
   ): Promise<{ result: ToolResult; message: ToolMessage; stepId?: string }> {
+    if (scope && toolContext?.subagentRunId) result = scope.checkWrites(result);
     let state: "done" | "error" = result.error ? "error" : "done";
     const note = refused ? refused.note : result.note;
     const errorLabel = (why: string) => `${def?.label(call.arguments, "error") ?? `Could not use ${call.name}`} (${why})`;
@@ -340,12 +363,18 @@ export async function runToolLoop<Turn extends ModelTurn>({
     const { security } = result;
     const withheld = !!security && security.decision !== "fine";
     // A result the model already has in view is not sent a second time
-    const copy = refused ? {} : secondCopy(view, call.name, result);
+    const copy = refused || call.subagent ? {} : secondCopy(view, call.name, result);
+    // Let siblings finish independently, but save and return their results in provider order.
+    if (call.subagent) {
+      sendTool({ id: call.id, label, state, ...(result.error ? { failure: result.diagnostic || result.text } : {}) });
+      await previous;
+    }
     const saved = await reply.saveToolResult({
       call,
       content: copy.line ?? result.text,
       label,
       error: result.error,
+      diagnostic: result.diagnostic,
       images: result.images,
       files: result.files,
       deletions: result.deletions,
@@ -371,6 +400,7 @@ export async function runToolLoop<Turn extends ModelTurn>({
     }
     // The text is the one that was stored: what the model gets now is what it gets again later
     result = { ...result, text: saved.content };
+    if (scope && saved.id && !saved.failure) scope.saved(result);
     const message: ToolMessage = {
       role: "tool",
       callId: call.id,
@@ -396,9 +426,12 @@ export async function runToolLoop<Turn extends ModelTurn>({
         : {}),
     };
     // A run whose output the model did not get shows as withheld in the sandbox panel
-    if (result.run) await reply.saveSandboxRun(call.id, withheld ? { ...result.run, status: "withheld" } : result.run, replaces);
+    if (result.run) {
+      const id = toolStepId(call.id, toolContext?.subagentRunId);
+      await reply.saveSandboxRun(id, withheld ? { ...result.run, status: "withheld" } : result.run, replaces);
+    }
     const [attachmentId] = saved.imageIds;
-    sendTool({
+    if (!call.subagent || saved.failure) sendTool({
       id: call.id,
       label,
       state,
@@ -458,10 +491,12 @@ export async function runToolLoop<Turn extends ModelTurn>({
       console.error(`The request to answer without tools failed: ${(err as Error)?.message || err}`);
       return null;
     });
-    if (isCancelled() || turn?.content.trim()) return;
+    if (isCancelled()) return;
+    if (turn?.content.trim()) return onAnswer?.(turn.content);
     const before = textForm(view.slice(0, replyStart(view)), new Set(), true);
     const last = await plainTurn(addToLastMessage(before, findingsNote(allResults)));
     if (!isCancelled() && !last.content.trim()) sendError(NO_ANSWER);
+    else if (!isCancelled()) onAnswer?.(last.content);
   }
 
   for (let round = 1; ; round++) {
@@ -472,15 +507,19 @@ export async function runToolLoop<Turn extends ModelTurn>({
     if (turn.calls.length === 0) {
       // A turn with no answer and no call ends the reply with nothing to show: the user is told
       if (!turn.content.trim()) sendError(NO_ANSWER);
+      else onAnswer?.(turn.content);
       return;
     }
 
     // Without the user's secrets, should the model write one: as stored, as shown and as the tools get them
     const redactor = toolContext?.secrets?.redactor;
+    const batch = scope ? crypto.randomUUID() : null;
     const calls: StoredToolCall[] = turn.calls.map((c, i) => ({
       id: c.id || `call_${round}_${i}`,
       name: c.name,
       arguments: redactor ? redactor.deep(c.arguments) : c.arguments,
+      ...(batch && c.name === "call_subagent" && tools.some((tool) => tool.name === c.name)
+        ? { subagent: { runId: crypto.randomUUID(), batch } } : {}),
     }));
     const step = await reply.saveToolCalls(calls);
     view.push({
@@ -491,10 +530,11 @@ export async function runToolLoop<Turn extends ModelTurn>({
       ...(step ? { rowId: step.id, position: step.position } : {}),
     });
     context?.startRound();
-    // One call at a time: the server may be small
-    for (const call of calls) {
+    async function execute(call: StoredToolCall, previous?: Promise<unknown>) {
+      if (isCancelled()) return false;
       const overLimit = limited && used >= maxToolCalls;
       if (!overLimit) used++;
+      const count = used;
       const key = callKey(call);
       const failed = failures.get(key) ?? 0;
       const repeated = !overLimit && failed >= MAX_SAME_FAILURES;
@@ -507,14 +547,23 @@ export async function runToolLoop<Turn extends ModelTurn>({
       // What the model gets of a result's text: a model that repeats a failing call is told so, before it
       // is refused, and each result says how many calls are left
       const sent = (text: string, error: boolean) => {
+        if (call.subagent && !error) return text;
         const told =
           !refused && error && failed + 1 > 1
             ? `${text}\n\n[This exact call has now failed ${failed + 1} times. Do not repeat it: change the arguments or the approach.]`
             : text;
-        return limited && !overLimit ? withCallsLeft(told, used, maxToolCalls) : told;
+        return limited && !overLimit ? withCallsLeft(told, count, maxToolCalls) : told;
       };
-      const { result, message, stop } = await callTool(call, refused, sent);
-      if (stop || !message) return;
+      const perform = () => {
+        signal.throwIfAborted();
+        return callTool(call, refused, sent, previous);
+      };
+      // Include approvals, scans and persistence in the critical section. The sandbox's own
+      // run lock ends as soon as the container returns, before its files have been committed.
+      const { result, message, stop } = toolContext?.subagentRunId && !call.subagent
+        ? await withChatLock(`subagent-tools:${toolContext.conversationId}`, perform)
+        : await perform();
+      if (stop || !message) return false;
       if (!refused) {
         if (result.error) failures.set(key, failed + 1);
         else failures.delete(key);
@@ -522,6 +571,21 @@ export async function runToolLoop<Turn extends ModelTurn>({
       allResults.push({ call, result });
       view.push(message);
       context?.addResult(message.content.length);
+      return true;
+    }
+
+    // Only adjacent delegations can overlap. An ordinary call is a barrier in both directions.
+    for (let i = 0; i < calls.length;) {
+      if (!calls[i].subagent || !scope) {
+        if (!(await execute(calls[i++]))) return;
+        continue;
+      }
+      scope.release();
+      const tasks: Promise<boolean>[] = [];
+      while (calls[i]?.subagent) tasks.push(execute(calls[i++], tasks.at(-1)));
+      const completed = await Promise.all(tasks);
+      if (isCancelled() || !completed.every(Boolean)) return;
+      await scope.acquire();
     }
     if (isCancelled()) return;
     if (afterTools) {

@@ -16,13 +16,17 @@ class StaleFiles extends Error {
 }
 
 /** A tool call as stored in Message.toolCalls. */
-export type StoredToolCall = { id: string; name: string; arguments: Record<string, unknown> };
+export type StoredToolCall = {
+  id: string; name: string; arguments: Record<string, unknown>;
+  subagent?: { runId: string; batch: string };
+};
 
 export type ToolResultStep = {
   call: StoredToolCall;
   content: string; // what the model gets back
   label: string; // what the chat view shows
   error: boolean;
+  diagnostic?: string;
   images: ToolImage[]; // what the model sees, such as a screenshot
   files: ToolFile[]; // files the tool made or changed: new versions in the chat's sandbox
   deletions?: string[]; // the paths of the files the tool deleted from the sandbox
@@ -75,6 +79,7 @@ export function createToolStore(
       content,
       label,
       error,
+      diagnostic,
       images,
       files,
       deletions,
@@ -129,6 +134,7 @@ export function createToolStore(
       const metadata: Prisma.InputJsonObject = {
         label,
         error,
+        ...(diagnostic ? { failure: clean(diagnostic) } : {}),
         ...(security ? { security } : {}),
         ...(shared?.length ? { shared: shared.map((f) => f.id) } : {}),
         ...(approval ? { approval } : {}),

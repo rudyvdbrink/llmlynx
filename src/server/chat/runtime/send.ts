@@ -14,16 +14,15 @@ import { UploadRefused } from "@/server/files/uploads";
 import { roomError } from "@/server/sandbox/room";
 import { createAuditLog } from "@/server/security/audit";
 import { openSecurity } from "@/server/security/engine";
-import { textBudget } from "@/server/tools/definitions";
 import { attachAccept, hasFileTools } from "@/server/tools/policy";
 import { fileProblem, type FileCard } from "@/lib/files";
 import { parseSelection, toSelection } from "@/lib/selection";
 import type { Checkpoint, Interjection, JobInfo, QueueItem } from "@/lib/types";
 import { interjectionView } from "../context/view";
+import { streamChat } from "../execution/subagents";
 import type { StreamRequest } from "../providers/stream";
 import { createBudget } from "../context/budget";
 import { makeCheckpoint, SummaryFailed } from "../context/checkpoint";
-import type { ContextConfig } from "../context/context";
 import { commandSkills } from "@/server/skills";
 import { conversationControls, preferredEffort, saveEffort } from "../persistence/controls";
 import {
@@ -38,8 +37,6 @@ import { createAssistantReply } from "../persistence/reply";
 import { addConversationCost } from "../persistence/cost";
 import { isRunning, lastReplyWent, ndjsonLine, runningCount, runningJob, startJob, stopJob, takeFailure } from "./jobs";
 import { memoryInView, workingMemory } from "../context/memory";
-import { streamOllamaChat } from "../providers/ollama";
-import { streamOpenAIChat } from "../providers/openai";
 import {
   addToQueue,
   announceQueue,
@@ -206,7 +203,7 @@ async function startReply({
   keepMaxToolCalls?: number;
 }): Promise<JobInfo> {
   const { agent, kind, model } = target;
-  const { tools, vision, maxToolCalls } = setup;
+  const { tools, vision } = setup;
   const sent = await draftsFor(userId, conversationId, setup, uploads);
   const { messageId, position } = await saveUserMessage(conversationId, message, target.modelKey, requestId, sent, keepMaxToolCalls);
   // A message with the slash commands of the user's skills gives the model those skills
@@ -233,27 +230,13 @@ async function startReply({
     // The security checks of this request (see server/security/engine.ts): built
     // from the stored conversation, before the model gets any of it
     const security = agent ? await openSecurity({ userId, conversationId, tools, audit }) : null;
-    const toolRun = {
-      tools,
-      maxToolCalls,
-      forAgent: !!agent,
-      afterTools: interjections(userId, conversationId, setup),
-      toolContext: { userId, textBudget: textBudget(setup.contextTokens), conversationId, vision, security, secrets: setup.secrets, skills: setup.skills },
-    };
+
     // The working memory goes out with the user's message, and stays with it. A message only gets a
     // copy when it changed: the model has the one before in view
     await attachMemory(conversationId, messageId, setup);
     // The conversation so far, ending with the new message
     const view = await chatView(conversationId, setup);
-    const context: ContextConfig = { conversationId, tools, security, window: setup.window };
-
-    return kind !== "ollama"
-      ? streamOpenAIChat(
-          { ...toolRun, provider: kind, model, view, context, params: setup.apiParams, useResponses: setup.useResponses },
-          setup.apiConfig!,
-          reply
-        )
-      : streamOllamaChat({ ...toolRun, baseUrl: setup.baseUrl, model, view, context, options: setup.ollamaParams, think: setup.effort?.value }, reply);
+    return streamChat(userId, conversationId, setup, reply, view, security, interjections(userId, conversationId, setup));
   };
 
   return startJob({

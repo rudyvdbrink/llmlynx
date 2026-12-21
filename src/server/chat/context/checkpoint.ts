@@ -110,7 +110,7 @@ function transcript(messages: ViewMessage[], maxChars: number): string {
  * say (see toolFacts.ts). `recall`: the model has read_result.
  */
 async function facts(conversationId: string, upTo: number, recall: boolean): Promise<string> {
-  const upToHere = { conversationId, position: { lte: upTo } };
+  const upToHere = { conversationId, subagentRunId: null, position: { lte: upTo } };
   const byPosition = { position: "asc" } as const;
   const [userRows, stepRows, callRows, files] = await Promise.all([
     prisma.message.findMany({ where: { ...upToHere, role: "user" }, orderBy: byPosition, select: { content: true } }),
@@ -169,12 +169,12 @@ async function textOf(file: ConversationFile): Promise<string | null> {
  * attached, as when the model reads it; without `security` it is left out.
  */
 async function recentFiles(conversationId: string, maxChars: number, security: SecuritySession | null, signal: AbortSignal): Promise<string | null> {
-  const [files, reads, written] = await Promise.all([
+  const [files, reads, written, delegated] = await Promise.all([
     conversationFiles(conversationId),
     readFacts(conversationId),
     prisma.messageAttachment.findMany({
       where: {
-        message: { conversationId, role: "tool", toolName: { in: ["create_file", "edit_file", "edit_files"] } },
+        message: { conversationId, subagentRunId: null, role: "tool", toolName: { in: ["create_file", "edit_file", "edit_files"] } },
         parentId: null,
         deleted: false,
         name: { not: null },
@@ -182,7 +182,14 @@ async function recentFiles(conversationId: string, maxChars: number, security: S
       orderBy: [{ message: { position: "asc" } }, { createdAt: "asc" }],
       select: { name: true },
     }),
+    prisma.messageAttachment.findMany({
+      where: { message: { conversationId, subagentRunId: { not: null } }, parentId: null, name: { not: null } },
+      select: { id: true },
+    }),
   ]);
+  // A shared path can now point at a child's output. Only reattach it if the parent read that version.
+  const unseen = new Set(delegated.map((file) => file.id));
+  for (const read of reads) unseen.delete(read.fileId);
   // The files it wrote last come first, then those it read last
   const used = [...reads.map((r) => r.name), ...written.map((w) => w.name!)].reverse();
   const names = [...new Set(used.map((name) => name.toLowerCase()))];
@@ -190,7 +197,7 @@ async function recentFiles(conversationId: string, maxChars: number, security: S
   let left = maxChars;
   for (const name of names) {
     const file = files.find((f) => f.name.toLowerCase() === name);
-    if (!file) continue;
+    if (!file || unseen.has(file.id)) continue;
     let text = await textOf(file).catch(() => null);
     if (!text || text.length > left) continue;
     if (isUntrusted(file)) {
@@ -234,6 +241,7 @@ function cutFor(view: ViewMessage[], budget: Budget): number {
 
 export type CheckpointRequest = {
   conversationId: string;
+  subagentRunId?: string;
   /** The conversation as the model gets it. It is changed: the summary takes the place of what it covers. */
   view: ViewMessage[];
   /** The budget of the chat; null when its window is not known. */
@@ -265,6 +273,7 @@ export class SummaryFailed extends Error {}
  */
 export async function makeCheckpoint({
   conversationId,
+  subagentRunId,
   view,
   budget,
   by,
@@ -286,7 +295,9 @@ export async function makeCheckpoint({
   const next = view.slice(cut).find((m) => (m.role === "user" || m.role === "assistant") && m.position !== undefined) as
     | { position?: number }
     | undefined;
-  const last = await prisma.message.findFirst({ where: { conversationId }, orderBy: { position: "desc" }, select: { position: true } });
+  const last = await prisma.message.findFirst({
+    where: { conversationId, subagentRunId: subagentRunId ?? null }, orderBy: { position: "desc" }, select: { position: true },
+  });
   const upTo = next?.position !== undefined ? next.position - 1 : (last?.position ?? -1);
   if (upTo < 0) return null;
 
@@ -316,13 +327,14 @@ export async function makeCheckpoint({
   if (!judgment && by === "user") throw new SummaryFailed("The model wrote no summary.");
   const summary = [
     SUMMARY_HEAD,
-    await facts(conversationId, upTo, tools.some((t) => t.name === "read_result")),
+    subagentRunId ? "" : await facts(conversationId, upTo, tools.some((t) => t.name === "read_result")),
     `Your own note on where things stand:\n${judgment || "(No note was written.)"}`,
   ]
     .filter(Boolean)
     .join("\n\n");
 
-  const [memory, attached] = await Promise.all([
+  // A delegated task summarises its own transcript only. Chat memory belongs to the parent.
+  const [memory, attached] = subagentRunId ? [null, null] : await Promise.all([
     workingMemory(conversationId, tools),
     hasFileTools(tools)
       ? recentFiles(conversationId, budget ? budget.chars(budget.attachTokens) : DEFAULT_ATTACH_CHARS, security, signal)

@@ -5,7 +5,7 @@
 // model can click or type into, which stay with their elements while the page
 // is open. A click or typing names its element in words as well as by ref:
 // the server refuses a ref that does not show them. The app adds the user and
-// chat ids to every call; the server binds a session to them and refuses any
+// chat ids (or the delegated run id) to every call. The server refuses any
 // other pair. Files
 // a click downloads come back with the snapshot and are stored like
 // web_fetch's (see server/sandbox/webFetch.ts). Files of the sandbox go the
@@ -49,7 +49,7 @@ async function browse(name: string, args: Args, ctx: ToolCallContext): Promise<T
     out = await callMcpTool(
       getToolServer("browser"),
       name,
-      { ...args, user: ctx.userId, session: ctx.conversationId, max_chars: ctx.textBudget, secrets: ctx.secrets?.all ?? [] },
+      { ...args, user: ctx.userId, session: ctx.subagentRunId ?? ctx.conversationId, max_chars: ctx.textBudget, secrets: ctx.secrets?.all ?? [] },
       { signal: ctx.signal, timeoutMs: BROWSER_TIMEOUT_MS }
     );
   } catch (err) {
@@ -132,7 +132,7 @@ async function upload(args: Args, ctx: ToolCallContext): Promise<ToolResult> {
   const sent: { id: string; path: string }[] = [];
   try {
     for (const file of chosen) {
-      const query = { user: ctx.userId, session: ctx.conversationId, name: baseName(file.name) };
+      const query = { user: ctx.userId, session: ctx.subagentRunId ?? ctx.conversationId, name: baseName(file.name) };
       const answer = await putToolFile(getToolServer("browser"), "files", query, await fileData(file.id), { signal: ctx.signal });
       if (typeof answer.id !== "string") throw new Error("the browser gave no id for the file");
       sent.push({ id: answer.id, path: file.name });

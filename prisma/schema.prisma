@@ -80,6 +80,7 @@ model Message {
   conversationId String
   conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   position       Int           // order in the conversation, from 0
+  subagentRunId  String?       // null for the main reply, otherwise the run on the parent's tool call
   role           MessageRole
   content        String        // the text; "" for an assistant step that only calls tools
   reasoning      String?       // assistant: the model's reasoning (thinking) before its reply
@@ -350,6 +351,9 @@ model Agent {
   tools        Json?
   // Most tool calls per reply (0: no limit); after that the agent answers with what it has
   maxToolCalls Int      @default(7)
+  // Allowed agent ids and optionally "custom" for a fresh copy of this agent.
+  subagents    Json?
+  maxSubagents Int      @default(3)
   // Ids of the user's secrets (UserSecret) the agent may fill into web pages with load_secret.
   // null or []: none, the default
   secrets      Json?

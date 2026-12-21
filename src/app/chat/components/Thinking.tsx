@@ -22,14 +22,84 @@ const LABELS: Record<ReplyStatus, string> = {
 const SCROLLBAR_MS = 1000;
 
 // The reply waits for the user's choice about this step: its result, or whether its code may run (see ToolLine.tsx)
-const isAsking = (item: TraceItem) =>
+const isAsking = (item: TraceItem): boolean =>
   item.kind === "tool" &&
-  !!item.step.pauseId &&
-  ((!!item.step.security && !item.step.security.decision) || (!!item.step.approval && !item.step.approval.decision));
+  (!!item.step.subagent?.trace.some(isAsking) ||
+    (!!item.step.pauseId &&
+      ((!!item.step.security && !item.step.security.decision) || (!!item.step.approval && !item.step.approval.decision))));
 
 // A running step shows in the status line, unless it asks the user something: then it is in the trace
 const isRunning = (item: TraceItem): item is { kind: "tool"; step: ToolStep } =>
-  item.kind === "tool" && item.step.state === "running" && !isAsking(item);
+  item.kind === "tool" && !item.step.subagent && item.step.state === "running" && !isAsking(item);
+
+function toolPath(trace: TraceItem[], id: string): string[] | null {
+  for (const item of trace) {
+    if (item.kind !== "tool") continue;
+    if (item.step.id === id) return [];
+    const child = item.step.subagent;
+    if (!child) continue;
+    const path = toolPath(child.trace, id);
+    if (path) return [child.runId, ...path];
+  }
+  return null;
+}
+
+const agentLabel = (label: string) => label === "custom" ? "Custom" : label;
+
+function activity(step: ToolStep) {
+  if (step.state === "error") return "Failed";
+  if (step.state === "done") return "Done";
+  const { trace, status } = step.subagent!;
+  if (trace.some(isAsking)) return "Waiting for you";
+  const last = trace.at(-1);
+  if (last?.kind === "text") return "Writing…";
+  if (last?.kind === "tool" && last.step.state === "running") return last.step.label;
+  return status === "queued" ? "Queued" : LABELS[status ?? "thinking"];
+}
+
+function TimelineItems({ items, opened, toggle }: {
+  items: TraceItem[]; opened: Set<string>; toggle: (runId: string) => void;
+}) {
+  return items.map((item, i) => {
+    if (item.kind === "checkpoint") return <CheckpointMarker key={item.checkpoint.id} checkpoint={item.checkpoint} inTrace />;
+    if (item.kind === "user") return null;
+    if (item.kind !== "tool") {
+      return item.kind === "text"
+        ? <div key={i} className={styles.agentReply}><ReasoningText text={item.text} /></div>
+        : <ReasoningText key={`r${i}`} text={item.text} />;
+    }
+    const { step } = item;
+    const child = step.subagent;
+    if (!child) return <ToolLine key={step.id} step={step} />;
+    const next = items[i + 1];
+    const more = next?.kind === "tool" && next.step.subagent?.batch === child.batch;
+    const waiting = isAsking(item);
+    const expanded = opened.has(child.runId) || waiting;
+    const action = activity(step);
+    return (
+      <div key={child.runId} id={`tool-${step.id}`} className={`${styles.agentBranch} ${more ? styles.moreAgents : ""}`}>
+        <button
+          type="button" className={styles.agentToggle} aria-expanded={expanded}
+          aria-controls={`agent-${child.runId}`} aria-disabled={waiting}
+          onClick={() => !waiting && toggle(child.runId)} title={child.query}
+        >
+          <ChevronRightIcon className={styles.thinkingChevron} />
+          <span className={styles.agentName}>{agentLabel(step.label)}</span>
+          <span className={step.state === "error" || waiting ? styles.agentAlert : styles.toolLabel} title={action}>{action}</span>
+        </button>
+        <div id={`agent-${child.runId}`} className={styles.agentTrace} hidden={!expanded}>
+          {expanded && (
+            <>
+              <div className={styles.agentQuery}>{child.query}</div>
+              <TimelineItems items={child.trace} opened={opened} toggle={toggle} />
+              {(child.error || step.failure) && <div className={styles.agentAlert}>{child.error || step.failure}</div>}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  });
+}
 
 /** Asks the reply whose trace holds the tool call `id` to show it (the sandbox panel's link to a run). */
 export function showToolCall(id: string) {
@@ -42,7 +112,7 @@ export function useShowToolCall(trace: TraceItem[], show: (id: string) => void) 
   useEffect(() => {
     function onShow(event: Event) {
       const id = (event as CustomEvent<string>).detail;
-      if (trace.some((item) => item.kind === "tool" && item.step.id === id)) show(id);
+      if (toolPath(trace, id)) show(id);
     }
     window.addEventListener(SHOW_TOOL_EVENT, onShow);
     return () => window.removeEventListener(SHOW_TOOL_EVENT, onShow);
@@ -69,10 +139,23 @@ export function useShowToolCall(trace: TraceItem[], show: (id: string) => void) 
 function Thinking({ trace = [], status }: { trace?: Exclude<TraceItem, { kind: "text" | "user" }>[]; status: ReplyStatus | "done" | null }) {
   const done = status === "done";
   const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState<Set<string>>(() => new Set());
+  function toggle(runId: string) {
+    setOpened((old) => {
+      const next = new Set(old);
+      if (next.has(runId)) next.delete(runId);
+      else next.add(runId);
+      return next;
+    });
+  }
   const expanded = !done || open;
   // The tool that is running shows in the status line, and joins the trace when it is done
   const running = done ? undefined : trace.find(isRunning)?.step;
-  const asking = !done && trace.some(isAsking);
+  const asking = !done && trace.find(isAsking);
+  const waitingAgent = asking && asking.kind === "tool" && asking.step.subagent ? agentLabel(asking.step.label) : null;
+  const agents = trace.flatMap((item) => item.kind === "tool" && item.step.state === "running" && item.step.subagent ? [item.step.subagent] : []);
+  const queued = agents.filter((agent) => agent.status === "queued").length;
+  const working = agents.length - queued;
   const items = done ? trace : trace.filter((item) => !isRunning(item));
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -86,9 +169,15 @@ function Thinking({ trace = [], status }: { trace?: Exclude<TraceItem, { kind: "
   const toEnd = useCallback(() => {
     const el = scrollRef.current;
     if (!el || !following.current) return;
-    el.scrollTop = el.scrollHeight;
+    const dialog = waitingAgent && el.querySelector('[role="alertdialog"]');
+    // Another agent can still stream below the pending decision.
+    if (dialog) {
+      el.scrollTop += dialog.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom + 24;
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
     followedTop.current = el.scrollTop;
-  }, []);
+  }, [waitingAgent]);
 
   useLayoutEffect(() => toEnd(), [toEnd, trace]);
 
@@ -97,9 +186,11 @@ function Thinking({ trace = [], status }: { trace?: Exclude<TraceItem, { kind: "
   // The sandbox panel's link to a run: the trace that holds its call opens, and the call scrolls into view
   const showStep = useCallback((id: string) => {
     setOpen(true);
+    const path = toolPath(trace, id);
+    if (path?.length) setOpened((old) => new Set([...old, ...path]));
     // After the panel has opened
     setTimeout(() => document.getElementById(`tool-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 400);
-  }, []);
+  }, [trace]);
   useShowToolCall(trace, showStep);
 
   function onScroll() {
@@ -142,7 +233,12 @@ function Thinking({ trace = [], status }: { trace?: Exclude<TraceItem, { kind: "
       ) : asking ? (
         <div className={`${styles.thinkingStatus} ${messagesStyles.status}`}>
           <WarningIcon className={styles.warnIcon} />
-          Paused: waiting for your choice
+          <span className={styles.toolLabel}>{waitingAgent ? `${waitingAgent} is waiting for your choice` : "Paused: waiting for your choice"}</span>
+        </div>
+      ) : agents.length ? (
+        <div className={`${styles.thinkingStatus} ${messagesStyles.status}`}>
+          <ToolStepIcon icon="agent" className={`${styles.toolIcon} ${styles.toolIconRunning}`} />
+          {working ? `${working} ${working === 1 ? "agent" : "agents"} working${queued ? ` · ${queued} queued` : ""}` : "Starting agents…"}
         </div>
       ) : (
         <div className={`${styles.thinkingStatus} ${messagesStyles.status}`}>
@@ -163,15 +259,7 @@ function Thinking({ trace = [], status }: { trace?: Exclude<TraceItem, { kind: "
               // React passes the load events of images up to here.
               onLoad={toEnd}
             >
-              {items.map((item, i) =>
-                item.kind === "tool" ? (
-                  <ToolLine key={item.step.id} step={item.step} />
-                ) : item.kind === "checkpoint" ? (
-                  <CheckpointMarker key={item.checkpoint.id} checkpoint={item.checkpoint} inTrace />
-                ) : (
-                  <ReasoningText key={`r${i}`} text={item.text} />
-                )
-              )}
+              <TimelineItems items={items} opened={opened} toggle={toggle} />
             </div>
           </div>
         </div>

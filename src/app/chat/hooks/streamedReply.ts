@@ -4,7 +4,7 @@
 
 import { withFileCards, type FileCard } from "@/lib/files";
 import { addReasoning, addText, upsertToolStep } from "@/lib/trace";
-import type { Checkpoint, Interjection, ToolStep, TraceItem } from "@/lib/types";
+import type { Checkpoint, Interjection, ReplyStatus, ToolStep, TraceItem } from "@/lib/types";
 
 export type StreamedReply = {
   // Everything in the reply so far, including user messages between tool rounds
@@ -27,6 +27,13 @@ export const isFileList = (value: unknown): value is FileCard[] =>
 export const isToolLine = (value: unknown): value is Partial<ToolStep> & { id: string } =>
   !!value && typeof value === "object" && typeof (value as ToolStep).id === "string";
 
+/** The sandbox panel follows tool completions even inside folded child runs. */
+export function finishedTool(line: Record<string, unknown>): boolean {
+  const nested = (line.subagent as { line?: Record<string, unknown> } | undefined)?.line;
+  if (nested) return finishedTool(nested);
+  return isToolLine(line.tool) && (line.tool.state === "done" || line.tool.state === "error");
+}
+
 // A { pause } line: the reply waits for the user's choice about the tool call `tool`
 const isPauseLine = (value: unknown): value is { id: string; tool: string } =>
   !!value && typeof (value as { id?: unknown }).id === "string" && typeof (value as { tool?: unknown }).tool === "string";
@@ -36,8 +43,17 @@ const isCheckpointLine = (value: unknown): value is Checkpoint =>
   !!value && typeof (value as Checkpoint).id === "string" && typeof (value as Checkpoint).summary === "string";
 
 /** The trace without the pauses that are still open: their reply is over, so there is nothing left to choose. */
-const withoutPauses = (trace: TraceItem[]): TraceItem[] =>
-  trace.map((item) => (item.kind === "tool" && item.step.pauseId ? { kind: "tool", step: { ...item.step, pauseId: undefined } } : item));
+const withoutPauses = (trace: TraceItem[], nested = false): TraceItem[] =>
+  trace.map((item) => {
+    if (item.kind !== "tool") return item;
+    const { subagent, pauseId, state } = item.step;
+    const stopped = (nested || subagent) && state === "running";
+    if (!subagent && !pauseId && !stopped) return item;
+    return { kind: "tool", step: {
+      ...item.step, pauseId: undefined, state: stopped ? "error" : state,
+      ...(subagent ? { subagent: { ...subagent, trace: withoutPauses(subagent.trace, true) } } : {}),
+    } };
+  });
 
 // White space that would start a text or reasoning item does not change the trace
 const withTrace = (reply: StreamedReply, trace: TraceItem[]): StreamedReply => (trace === reply.trace ? reply : { ...reply, trace });
@@ -46,6 +62,7 @@ const withTrace = (reply: StreamedReply, trace: TraceItem[]): StreamedReply => (
 export function readReplyLine(reply: StreamedReply, value: unknown): StreamedReply {
   const line = value as {
     message?: { content?: unknown; thinking?: unknown };
+    subagent?: { runId: string; line: { status?: ReplyStatus } };
     tool?: unknown;
     pause?: unknown;
     checkpoint?: unknown;
@@ -56,6 +73,18 @@ export function readReplyLine(reply: StreamedReply, value: unknown): StreamedRep
     end?: unknown;
   } | null;
   let next = reply;
+  const event = line?.subagent;
+  if (event?.runId && event.line) {
+    const item = reply.trace.find((t) => t.kind === "tool" && t.step.subagent?.runId === event.runId);
+    if (item?.kind !== "tool" || !item.step.subagent) return reply;
+    const child = item.step.subagent;
+    const nested = readReplyLine({ ...NEW_REPLY, trace: child.trace }, event.line);
+    const subagent = {
+      ...child, trace: nested.trace, status: event.line.status ?? child.status,
+      ...(nested.error ? { error: nested.error } : {}),
+    };
+    return withTrace(reply, upsertToolStep(reply.trace, { id: item.step.id, subagent }));
+  }
   if (line?.end === true) next = { ...next, ended: true };
   // Files the agent made show below its answer, each once
   if (isFileList(line?.files)) next = { ...next, files: withFileCards(next.files, line.files) };

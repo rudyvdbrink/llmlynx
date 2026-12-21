@@ -42,7 +42,8 @@ describe("after a call: content from the internet", () => {
     expect(fakes.guardTexts).toEqual([text]);
     expect(fakes.clamdScans).toEqual([text]);
     expect(session.context.tainted).toBe(false);
-    expect(events.map((event) => [event.check, event.verdict, event.host])).toEqual([
+    // In the order the scans end
+    expect(events.map((event) => [event.check, event.verdict, event.host]).sort()).toEqual([
       ["injection", "allow", "site.example"],
       ["virus", "allow", "site.example"],
     ]);

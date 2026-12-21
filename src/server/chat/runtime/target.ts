@@ -5,6 +5,7 @@
 // for a compaction (POST /api/conversations/:id/compact).
 
 import { prisma } from "@/server/db/prisma";
+import { allowedAgents } from "@/server/agents";
 import { getDefaultSystemPrompt } from "@/server/config";
 import { getApiConfig, getOllamaUrl, type ApiConfig } from "@/server/providers";
 import type { Redactor } from "@/server/redact";
@@ -16,7 +17,7 @@ import { toolGuidance } from "@/server/tools/guidance";
 import { toolsFor } from "@/server/tools/policy";
 import { ollamaOptions, REASONING_CHOICES } from "@/lib/agentSettings";
 import { carriedEffort, validEffort, type EffortChoices, type EffortValue, type KeptEffort } from "@/lib/effort";
-import { DEFAULT_MAX_TOOL_CALLS } from "@/lib/agentTools";
+import { CUSTOM_SUBAGENT, DEFAULT_MAX_TOOL_CALLS, subagentIds } from "@/lib/agentTools";
 import { PROVIDER_LABELS, type ProviderId } from "@/lib/providers";
 import { normalizeSelection, parseBaseModel, parseSelection, toSelection } from "@/lib/selection";
 import { UNKNOWN_WINDOW } from "../context/budget";
@@ -31,7 +32,10 @@ export type Target = {
   modelKey: string;
   model: string;
   systemPrompt: string | null; // null: the model gets none (plain OpenAI and OpenRouter models)
-  agent: { settings: unknown; tools: unknown; maxToolCalls: number; secrets: unknown; skills: unknown } | null; // set when the user chats with an agent
+  agent: {
+    settings: unknown; tools: unknown; maxToolCalls: number; secrets: unknown; skills: unknown;
+    subagents: unknown; maxSubagents: number;
+  } | null;
 };
 
 /** Works out which backend and model to use. Returns null if the agent is not the user's. */
@@ -45,7 +49,7 @@ export async function resolveTarget(userId: string, model: unknown, agentId: unk
       modelKey: toSelection("agent", agent.id),
       model: base.model,
       systemPrompt: agent.systemPrompt?.trim() || getDefaultSystemPrompt(),
-      agent: { settings: agent.settings, tools: agent.tools, maxToolCalls: agent.maxToolCalls, secrets: agent.secrets, skills: agent.skills },
+      agent,
     };
   }
 
@@ -89,6 +93,7 @@ export type ChatSetup = {
   secrets: ChatSecrets;
   // The skills of the agent: their names and descriptions are in the system prompt, load_skill gives their text
   skills: AgentSkill[];
+  subagents: Map<string, { id: string; provider: ProviderId; readsFiles?: boolean }>;
 };
 
 /**
@@ -152,12 +157,25 @@ export async function chatSetup(
   const capabilities = agent ? (modelInfo?.capabilities ?? null) : null;
   const secrets = await chatSecrets(userId, agent?.secrets ?? null);
   const skills = agent ? await agentSkills(userId, agent.skills) : [];
-  const tools = toolsFor(agent, capabilities, secrets.allowed.length > 0, skills.length > 0);
+  const ids = subagentIds(agent?.subagents) ?? [];
+  const subagents: ChatSetup["subagents"] = new Map();
+  if (ids.includes(CUSTOM_SUBAGENT)) subagents.set(CUSTOM_SUBAGENT, { id: CUSTOM_SUBAGENT, provider: kind });
+  for (const child of await allowedAgents(userId, ids)) {
+    const base = parseBaseModel(child.baseModel);
+    if (!base || toSelection("agent", child.id) === target.modelKey) continue;
+    let name = secrets.redactor.text(child.name);
+    while (subagents.has(name)) name += " (saved)";
+    const readsFiles = toolsFor(child, null).some((tool) => tool.name === "read_file");
+    subagents.set(name, { id: child.id, provider: base.provider, readsFiles });
+  }
+  const tools = toolsFor(agent, capabilities, secrets.allowed.length > 0, skills.length > 0, [...subagents.keys()]);
   const contextTokens =
     kind === "ollama" ? (agent?.settings as { num_ctx?: unknown } | undefined)?.num_ctx : (modelInfo?.contextLength ?? UNKNOWN_WINDOW);
   const maxToolCalls = agent ? wanted.maxToolCalls ?? agent.maxToolCalls : DEFAULT_MAX_TOOL_CALLS;
   const systemPrompt =
-    target.systemPrompt !== null && tools.length ? `${target.systemPrompt}\n\n${toolGuidance(tools, maxToolCalls, secrets.allowed, skills)}` : target.systemPrompt;
+    target.systemPrompt !== null && tools.length
+      ? `${target.systemPrompt}\n\n${toolGuidance(tools, maxToolCalls, secrets.allowed, skills, agent?.maxSubagents)}`
+      : target.systemPrompt;
   const useResponses = !!agent && usesResponsesApi(kind, modelInfo);
   // The chat's effort: what the user set, when the model takes it. OpenAI and OpenRouter get it as the
   // reasoning option, which only knows the levels of REASONING_CHOICES
@@ -187,12 +205,13 @@ export async function chatSetup(
     contextTokens,
     window: typeof contextTokens === "number" && contextTokens > 0 ? contextTokens : null,
     stored: {
-      ...(systemPrompt !== null ? { systemPrompt } : {}),
+      ...(systemPrompt !== null ? { systemPrompt: secrets.redactor.text(systemPrompt) } : {}),
       ...(options !== undefined ? { options } : {}),
       ...(tools.length ? { tools: toFunctionTools(tools) } : {}),
     },
     secrets,
     skills,
+    subagents,
   };
 }
 
@@ -209,10 +228,15 @@ export function redactView(messages: ViewMessage[], redactor: Redactor): ViewMes
   );
 }
 
-export function fileOptions({ target, tools, vision, contextTokens }: ChatSetup) {
+export function fileOptions({ target, tools, vision, contextTokens, subagents }: ChatSetup) {
   if (!target.agent) return undefined;
   const has = (name: string) => tools.some((t) => t.name === name);
-  return { vision, textBudget: fileTextBudget(contextTokens), readFile: has("read_file"), viewPages: has("view_pdf_pages") };
+  // Keep uploaded documents available by path for delegated reading, without first inlining them.
+  const readFile = has("read_file");
+  const delegates = has("call_subagent");
+  const reader = delegates && !readFile ? [...subagents].find(([, child]) => child.readsFiles)?.[0] : undefined;
+  const textBudget = delegates && (readFile || reader) ? 0 : fileTextBudget(contextTokens);
+  return { vision, textBudget, readFile, reader, viewPages: has("view_pdf_pages") };
 }
 
 /**

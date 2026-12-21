@@ -1,0 +1,3 @@
+ALTER TABLE "Agent" ADD COLUMN "subagents" JSONB;
+ALTER TABLE "Agent" ADD COLUMN "maxSubagents" INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE "Message" ADD COLUMN "subagentRunId" TEXT;

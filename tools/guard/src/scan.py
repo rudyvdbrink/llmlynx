@@ -20,7 +20,8 @@ CHUNK_TOKENS = 512
 STRIDE = 448
 # Chunks scored in one run of the model
 BATCH_SIZE = 8
-# Longest scan: the app waits 180 seconds for the scan of an attached file (UPLOAD_GUARD_TIMEOUT_MS)
+# Most work on one text, and the limit when the caller gives none (the app's FILE_GUARD_BUDGET_MS).
+# Only the scan's own work counts, not its wait for turns: a busy guard makes no text too long
 MAX_SCAN_SECONDS = 170
 # The text is tokenized in pieces of about this many characters, so a long text does not take memory all at once
 PIECE_CHARS = 20_000
@@ -156,9 +157,11 @@ def scan(
     was scored on (`offsets` gives where each token of a text is in it), so the
     user sees what the classifier flagged. It is the text as scored, normalized
     (see `normalize`). A clean text's result never holds any of it. Raises
-    TooLong when it takes more than `max_seconds`.
+    TooLong when its own work takes more than `max_seconds`: the time it waits
+    for its turns, behind the scans of other texts, does not count.
     """
     started = time.monotonic()
+    waited = 0.0
     turns = turns or Turns()
     normalized = normalize(text)
     highest = 0.0
@@ -166,9 +169,11 @@ def scan(
     worst, worst_size = -1, 0
     count = 0
     for batch in batches(windows(token_ids(normalized, encode))):
-        if time.monotonic() - started > max_seconds:
+        if time.monotonic() - started - waited > max_seconds:
             raise TooLong()
+        asked = time.monotonic()
         with turns:
+            waited += time.monotonic() - asked
             scores = score(batch)
         for index, (chunk, chunk_score) in enumerate(zip(batch, scores)):
             if worst < 0 or chunk_score > highest:

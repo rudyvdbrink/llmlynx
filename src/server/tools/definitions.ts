@@ -60,6 +60,7 @@ export type ToolResult = {
   images: ToolImage[];
   files: ToolFile[];
   error: boolean;
+  diagnostic?: string; // provider failure for the user's timeline only
   note?: string; // why the call failed, shown after its label in the chat view, such as "discarded"
   label?: string; // what the chat view shows for the finished call, in place of the tool's own label
   security?: StepSecurity; // what the security checks found in the result; stored with the tool step
@@ -89,6 +90,8 @@ export type ToolResult = {
  */
 export type ToolCallContext = {
   userId: string;
+  subagentRunId?: string;
+  delegate?: (args: Args) => Promise<ToolResult>;
   textBudget: number;
   conversationId: string;
   vision: boolean; // the model can see images
@@ -144,7 +147,30 @@ export type ToolSpec = ToolBase &
 export type ToolDefinition = ToolSpec & { icon: ToolIcon };
 
 // Keep provider schema order stable across replies. History and live events use the same icon lookup.
-const specs: ToolSpec[] = [...WEB_TOOLS, ...BROWSER_TOOLS, ...FILE_TOOLS, ...CODE_TOOLS, ...SANDBOX_TOOLS, ...MEMORY_TOOLS, ...SKILL_TOOLS];
+const subagent: ToolSpec = {
+  name: "call_subagent",
+  description: "Give one agent a self-contained query in a fresh context. Returns only its final answer.",
+  parameters: {
+    type: "object",
+    properties: {
+      agent: { type: "string" },
+      query: { type: "string", description: "Task, relevant file paths and desired output" },
+    },
+    required: ["agent", "query"],
+  },
+  server: "files",
+  needs: ["tools"],
+  timeoutMs: 0,
+  effects: { untrustedOutput: false, exec: false, sendsFiles: false },
+  label(args) {
+    return typeof args.agent === "string" && args.agent.trim() ? args.agent : "Subagent";
+  },
+  async run(args, ctx) {
+    return ctx.delegate ? ctx.delegate(args) : { text: "Error: delegation is unavailable.", error: true, files: [], images: [] };
+  },
+};
+
+const specs: ToolSpec[] = [...WEB_TOOLS, ...BROWSER_TOOLS, ...FILE_TOOLS, ...CODE_TOOLS, ...SANDBOX_TOOLS, ...MEMORY_TOOLS, ...SKILL_TOOLS, subagent];
 export const TOOL_DEFINITIONS: ToolDefinition[] = specs.map((spec) => ({ ...spec, icon: toolIcon(spec.name) }));
 const definitionsByName = new Map<string, ToolDefinition>(TOOL_DEFINITIONS.map((def) => [def.name, def]));
 

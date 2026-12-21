@@ -159,7 +159,7 @@ export async function webFetch(args: Args, ctx: ToolCallContext): Promise<ToolRe
     out = await callMcpTool(
       getToolServer("browser"),
       "browser_fetch",
-      { url: checked.url, user: ctx.userId, session: ctx.conversationId },
+      { url: checked.url, user: ctx.userId, session: ctx.subagentRunId ?? ctx.conversationId },
       { signal: ctx.signal, timeoutMs: FETCH_TIMEOUT_MS }
     );
   } catch (err) {

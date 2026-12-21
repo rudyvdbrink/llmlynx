@@ -13,8 +13,8 @@
 import type { Prisma } from "@prisma/client";
 import { toolIcon } from "@/lib/agentTools";
 import { shownInChat, withFileCards, type FileCard } from "@/lib/files";
-import { addReasoning, addText, traceText, upsertToolStep } from "@/lib/trace";
-import type { Checkpoint, ContextFill, ConversationWithMessages, Role, StepSecurity, ToolStep, TraceItem } from "@/lib/types";
+import { addReasoning, addText, toolStepId, traceText, upsertToolStep } from "@/lib/trace";
+import type { Checkpoint, ContextFill, ConversationWithMessages, Role, StepSecurity, SubagentTrace, ToolStep, TraceItem } from "@/lib/types";
 import { toolLabel } from "@/server/tools/definitions";
 import { MAX_COUNTED_WINDOW } from "../context/budget";
 import { givenSkills } from "@/server/skills";
@@ -24,6 +24,7 @@ import { checkpointOf } from "../context/view";
 /** What GET /api/conversations/:id selects of each message. */
 export const DISPLAY_MESSAGE_SELECT = {
   id: true,
+  subagentRunId: true,
   position: true,
   role: true,
   content: true,
@@ -98,9 +99,13 @@ function storedCalls(value: Prisma.JsonValue): StoredToolCall[] {
  */
 export function toDisplayMessages(rows: Row[], cards: Map<string, FileCard> = new Map()): DisplayRow[] {
   const out: DisplayRow[] = [];
+  const runs = new Map<string, SubagentTrace>();
   let reply: (DisplayRow & { trace: TraceItem[] }) | null = null;
 
   for (const row of rows) {
+    // The parent call precedes its run. A missing call must never promote a child's text to the main reply.
+    const run = row.subagentRunId ? runs.get(row.subagentRunId) : undefined;
+    if (row.subagentRunId && (!run || !reply)) continue;
     if (row.role === "system") {
       const stored = checkpointOf(row);
       // Other system steps are not part of what the chat view shows
@@ -118,7 +123,7 @@ export function toDisplayMessages(rows: Row[], cards: Map<string, FileCard> = ne
         reply = { id: row.id, role: "assistant", content: "", trace: [], createdAt: row.createdAt.toISOString() };
         out.push(reply);
       }
-      reply.trace = [...reply.trace, { kind: "checkpoint", checkpoint }];
+      (run ?? reply).trace.push({ kind: "checkpoint", checkpoint });
       continue;
     }
     if (row.role === "user") {
@@ -151,15 +156,21 @@ export function toDisplayMessages(rows: Row[], cards: Map<string, FileCard> = ne
         out.push(reply);
       }
       // Each step's reasoning and text start a new trace item or paragraph
-      reply.trace = addReasoning(reply.trace, row.reasoning ?? "", true);
-      reply.trace = addText(reply.trace, row.content, true);
+      const owner = run ?? reply;
+      owner.trace = addReasoning(owner.trace, row.reasoning ?? "", true);
+      owner.trace = addText(owner.trace, row.content, true);
       // A later step that shows a newer version of a file shows that one in the whole reply
       const images = shownImageIds(row.metadata).flatMap((id) => cards.get(id) ?? []);
       if (images.length) reply.imageFiles = withFileCards(reply.imageFiles ?? [], images);
       // A call without a stored result was stopped, or its result could not be stored
       for (const call of storedCalls(row.toolCalls)) {
-        reply.trace = upsertToolStep(reply.trace, {
-          id: call.id,
+        const subagent: SubagentTrace | undefined = call.subagent && {
+          ...call.subagent, query: typeof call.arguments.query === "string" ? call.arguments.query : "", trace: [],
+        };
+        if (subagent) runs.set(subagent.runId, subagent);
+        owner.trace = upsertToolStep(owner.trace, {
+          id: toolStepId(call.id, row.subagentRunId),
+          ...(subagent ? { subagent } : {}),
           name: call.name,
           label: toolLabel(call.name, call.arguments ?? {}, "error"),
           icon: toolIcon(call.name),
@@ -170,14 +181,17 @@ export function toDisplayMessages(rows: Row[], cards: Map<string, FileCard> = ne
     }
     // A tool step: fill in the result of its call
     if (!reply) continue;
-    const meta = (row.metadata ?? {}) as { label?: unknown; error?: unknown; security?: unknown; approval?: unknown };
+    const meta = (row.metadata ?? {}) as { label?: unknown; error?: unknown; failure?: unknown; security?: unknown; approval?: unknown };
     const security = storedSecurity(meta.security);
     const approval = storedApproval(meta.approval);
-    const known = reply.trace.some((item) => item.kind === "tool" && item.step.id === row.toolCallId);
-    if (!known || !row.toolCallId) continue;
+    const owner = run ?? reply;
+    if (!row.toolCallId) continue;
+    const id = toolStepId(row.toolCallId, row.subagentRunId);
+    if (!owner.trace.some((item) => item.kind === "tool" && item.step.id === id)) continue;
     const screenshot = attachmentsOf(row).find((a) => !a.name);
-    reply.trace = upsertToolStep(reply.trace, {
-      id: row.toolCallId,
+    owner.trace = upsertToolStep(owner.trace, {
+      id,
+      ...(row.toolName === "call_subagent" && meta.error ? { failure: typeof meta.failure === "string" ? meta.failure : row.content } : {}),
       state: meta.error === true ? "error" : "done",
       ...(typeof meta.label === "string" ? { label: meta.label } : {}),
       ...(screenshot ? { attachmentId: screenshot.id } : {}),
@@ -204,9 +218,10 @@ export function toDisplayMessages(rows: Row[], cards: Map<string, FileCard> = ne
  * step that says so: a request of a reply (the tokens it took, in the window
  * it ran in), or a checkpoint after it. Null when no step says.
  */
-export function contextFill(rows: Pick<Row, "id" | "position" | "role" | "content" | "metadata">[]): ContextFill | null {
+export function contextFill(rows: (Pick<Row, "id" | "position" | "role" | "content" | "metadata"> & { subagentRunId?: string | null })[]): ContextFill | null {
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i];
+    if (row.subagentRunId) continue;
     if (row.role === "system") {
       const fill = checkpointOf(row)?.fill;
       if (fill) return fill;

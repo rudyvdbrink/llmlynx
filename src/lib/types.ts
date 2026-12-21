@@ -42,6 +42,8 @@ export type ToolStep = {
   label: string;
   icon: ToolIcon;
   state: "running" | "done" | "error";
+  subagent?: SubagentTrace;
+  failure?: string;
   attachmentId?: string; // a screenshot, served by /api/attachments/:id
   security?: StepSecurity;
   // Set on a call that runs code in a tainted chat: the user is asked first, and `decision` is their
@@ -49,6 +51,15 @@ export type ToolStep = {
   approval?: { decision?: ApprovalDecision; detail?: string };
   pauseId?: string; // set while the reply waits for the user's choice about this step
   rowId?: string; // the stored step, on one flagged as a prompt injection: to mark the flag a false positive
+};
+
+export type SubagentTrace = {
+  runId: string;
+  batch: string;
+  query: string;
+  trace: TraceItem[];
+  status?: ReplyStatus | "queued";
+  error?: string;
 };
 
 // A checkpoint: from here on the model gets `summary` in place of the steps

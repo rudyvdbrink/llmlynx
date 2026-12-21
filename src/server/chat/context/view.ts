@@ -134,7 +134,7 @@ export function checkpointOf(row: { id: string; position: number; content: strin
 /** The conversation's newest checkpoint: the model gets its summary in place of the steps it covers. */
 export async function lastCheckpoint(conversationId: string): Promise<StoredCheckpoint | null> {
   const rows = await prisma.message.findMany({
-    where: { conversationId, role: "system" },
+    where: { conversationId, subagentRunId: null, role: "system" },
     orderBy: { position: "desc" },
     select: { id: true, position: true, content: true, metadata: true },
   });
@@ -303,14 +303,14 @@ export async function loadView(conversationId: string, options: ViewOptions): Pr
   const checkpoint = await lastCheckpoint(conversationId);
   const after = checkpoint?.upTo ?? -1;
   const rows: StepRow[] = await prisma.message.findMany({
-    where: { conversationId, role: { in: ["user", "assistant", "tool"] }, position: { gt: after } },
+    where: { conversationId, subagentRunId: null, role: { in: ["user", "assistant", "tool"] }, position: { gt: after } },
     orderBy: { position: "asc" },
     select: STEP_SELECT,
   });
 
   // What the tool steps stored: files (their names only) and images
   const stored = await prisma.messageAttachment.findMany({
-    where: { message: { conversationId, role: "tool", position: { gt: after } }, parentId: null },
+    where: { message: { conversationId, subagentRunId: null, role: "tool", position: { gt: after } }, parentId: null },
     orderBy: { createdAt: "asc" },
     select: { id: true, messageId: true, name: true, deleted: true },
   });

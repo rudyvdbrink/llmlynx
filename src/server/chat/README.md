@@ -17,6 +17,10 @@ The server owns each reply. A browser can close or reconnect while the reply con
 5. [persistence/reply.ts](./persistence/reply.ts) collects a reply. The step writer stores messages and attachments together. Tool results have their own storage logic in [toolResults.ts](./persistence/toolResults.ts).
 6. [useLiveConnection](../../app/chat/hooks/useLiveConnection.ts) follows `/api/live`. [useChat](../../app/chat/hooks/useChat.ts) matches events to jobs and updates the message reducer. On reload, [presentation/display.ts](./presentation/display.ts) rebuilds the visible messages from stored steps. An interjection appears in the reply timeline as a user bubble that stays visible when the chain folds.
 
+## Delegated work
+
+[execution/subagents.ts](./execution/subagents.ts) runs each `call_subagent` inside the same job. A child shares the reply's call budget, security session and costs. Its own model view starts with its instructions and the query. The parent's tool result contains the final answer. Child steps carry `subagentRunId` for timeline reconstruction and stay out of parent history, checkpoints and tool recall.
+
 ## Where to make changes
 
 - **Tools** — [agentTools.ts](../../lib/agentTools.ts) supplies shared labels and icons. [definitions.ts](../tools/definitions.ts) combines tool specifications. [policy.ts](../tools/policy.ts) controls availability and [guidance.ts](../tools/guidance.ts) supplies model instructions.

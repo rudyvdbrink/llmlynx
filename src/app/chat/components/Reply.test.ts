@@ -6,6 +6,49 @@ import type { DisplayMessage } from "@/lib/types";
 import styles from "../Messages.module.css";
 import Reply from "./Reply";
 
+it("keeps live agents folded independently and reveals the agent waiting for approval", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const render = (pause: boolean) => {
+    const msg: DisplayMessage = {
+      role: "assistant", content: "", trace: ["Researcher", "Coder"].map((label, i) => ({
+        kind: "tool", step: {
+          name: "call_subagent", state: "running", label, id: label, icon: "agent",
+          subagent: {
+            runId: label, batch: "group", query: "task", status: "thinking",
+            trace: i === 0 ? [{ kind: "reasoning", text: "Looking at references" }] : [{
+              kind: "tool", step: {
+                id: "run", name: "run_code", state: "running", label: "Running Python", icon: "code",
+                ...(pause ? { pauseId: "ask", approval: { detail: "print(1)" } } : {}),
+              },
+            }],
+          },
+        },
+      })),
+    };
+    return act(() => root.render(createElement(Reply, { msg, live: true, status: "thinking" })));
+  };
+  try {
+    await render(false);
+    expect(host.textContent).toContain("2 agents working");
+    const [first, second] = host.querySelectorAll("button");
+    expect(first.getAttribute("aria-expanded")).toBe("false");
+    expect(second.getAttribute("aria-expanded")).toBe("false");
+    expect(second.textContent).toContain("Running Python");
+    await act(() => first.click());
+    expect(host.textContent).toContain("Looking at references");
+    expect(second.getAttribute("aria-expanded")).toBe("false");
+    await render(true);
+    expect(second.getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelector('[role="alertdialog"]')?.textContent).toContain("Run this code?");
+    expect(host.textContent).toContain("Coder is waiting for your choice");
+  } finally {
+    await act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps every interjection visible and in order under one chain toggle", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");

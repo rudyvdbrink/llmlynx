@@ -219,12 +219,13 @@ export async function saveCommandSkills(messageId: string, skills: GivenSkill[])
 export async function saveCheckpointStep(
   conversationId: string,
   summary: string,
-  meta: CheckpointMeta
+  meta: CheckpointMeta,
+  subagentRunId?: string
 ): Promise<{ id: string; position: number }> {
   return prisma.$transaction(async (tx) => {
     const position = await nextPosition(tx, conversationId);
     const row = await tx.message.create({
-      data: { conversationId, position, role: "system", content: summary, metadata: { checkpoint: meta } as Prisma.InputJsonObject },
+      data: { conversationId, subagentRunId, position, role: "system", content: summary, metadata: { checkpoint: meta } as Prisma.InputJsonObject },
       select: { id: true },
     });
     return { id: row.id, position };

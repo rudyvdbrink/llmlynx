@@ -115,6 +115,54 @@ function linesAfter(job: Job, after: number): string[] {
   return out;
 }
 
+/** Each concurrent run needs independent buffers for secrets split over tokens. */
+export function streamOutput(redactor: Redactor, emit: (parsed: NonNullable<ReturnType<typeof lineOf>>) => void) {
+  // Text and reasoning each stream through a redactor of their own
+  const streams = redactor.active ? { content: redactor.stream(), thinking: redactor.stream() } : null;
+  const sendText = (kind: "content" | "thinking", text: string) => {
+    if (text) emit({ line: { message: { [kind]: text } }, delta: { kind, text } });
+  };
+  /** What the redactors held back of `kinds`, as the run of text or reasoning it ends. */
+  const flush = (...kinds: ("content" | "thinking")[]) => {
+    for (const kind of kinds) if (streams) sendText(kind, streams[kind].flush());
+  };
+  const add = (parsed: NonNullable<ReturnType<typeof lineOf>>) => {
+    if (!streams) return emit(parsed);
+    const message = parsed.line.message as { content?: unknown; thinking?: unknown } | undefined;
+    if (message && Object.keys(parsed.line).length === 1) {
+      const content = typeof message.content === "string" ? message.content : "";
+      const thinking = typeof message.thinking === "string" ? message.thinking : "";
+      // Reasoning comes before the text: when one starts, the other's run is over
+      if (content && !thinking) flush("thinking");
+      if (thinking && !content) flush("content");
+      const shownThinking = streams.thinking.push(thinking);
+      const shownContent = streams.content.push(content);
+      if (shownThinking && shownContent) emit({ line: { message: { content: shownContent, thinking: shownThinking } } });
+      else {
+        sendText("thinking", shownThinking);
+        sendText("content", shownContent);
+      }
+      return;
+    }
+    flush("thinking", "content");
+    emit({ ...parsed, line: redactor.fields(parsed.line) });
+  };
+  const decoder = new TextDecoder();
+  const lines = createLineSplitter();
+  function take(raw: string) {
+    const parsed = lineOf(raw);
+    if (parsed) add(parsed);
+  }
+  return {
+    add,
+    push: (bytes: Uint8Array) => lines.push(decoder.decode(bytes, { stream: true })).forEach(take),
+    finish() {
+      [...lines.push(decoder.decode()), ...lines.flush()].forEach(take);
+      flush("thinking", "content");
+    },
+  };
+}
+
 const infoOf = (job: Job): JobInfo => ({
   id: job.id,
   kind: job.kind,
@@ -172,44 +220,9 @@ export function startJob({
   jobs.set(conversationId, job);
   emitUserEvent(userId, { started: { conversationId, job: infoOf(job) } });
 
-  // Text and reasoning each stream through a redactor of their own
-  const streams = redactor.active ? { content: redactor.stream(), thinking: redactor.stream() } : null;
-  const sendText = (kind: "content" | "thinking", text: string) => {
-    if (text) addLine(job, { line: { message: { [kind]: text } }, delta: { kind, text } });
-  };
-  /** What the redactors held back of `kinds`, as the run of text or reasoning it ends. */
-  const flush = (...kinds: ("content" | "thinking")[]) => {
-    for (const kind of kinds) if (streams) sendText(kind, streams[kind].flush());
-  };
-  const add = (parsed: NonNullable<ReturnType<typeof lineOf>>) => {
-    if (!streams) return addLine(job, parsed);
-    const message = parsed.line.message as { content?: unknown; thinking?: unknown } | undefined;
-    if (message && Object.keys(parsed.line).length === 1) {
-      const content = typeof message.content === "string" ? message.content : "";
-      const thinking = typeof message.thinking === "string" ? message.thinking : "";
-      // Reasoning comes before the text: when one starts, the other's run is over
-      if (content && !thinking) flush("thinking");
-      if (thinking && !content) flush("content");
-      const shownThinking = streams.thinking.push(thinking);
-      const shownContent = streams.content.push(content);
-      if (shownThinking && shownContent) addLine(job, { line: { message: { content: shownContent, thinking: shownThinking } } });
-      else {
-        sendText("thinking", shownThinking);
-        sendText("content", shownContent);
-      }
-      return;
-    }
-    flush("thinking", "content");
-    addLine(job, { ...parsed, line: redactor.fields(parsed.line) });
-  };
+  const output = streamOutput(redactor, (parsed) => addLine(job, parsed));
 
   job.finished = (async () => {
-    const decoder = new TextDecoder();
-    const lines = createLineSplitter();
-    const take = (raw: string) => {
-      const parsed = lineOf(raw);
-      if (parsed) add(parsed);
-    };
     let cancelling: Promise<unknown> = Promise.resolve();
     try {
       const reader = run(abort.signal).getReader();
@@ -222,7 +235,7 @@ export function startJob({
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
-          lines.push(decoder.decode(value, { stream: true })).forEach(take);
+          output.push(value);
         }
       } finally {
         abort.signal.removeEventListener("abort", onAbort);
@@ -232,11 +245,10 @@ export function startJob({
     } catch (err) {
       if (!abort.signal.aborted) {
         console.error(`A ${kind} of conversation ${conversationId} failed: ${(err as Error)?.message || err}`);
-        add({ line: { error: "The reply stopped because of an error on the server." } });
+        output.add({ line: { error: "The reply stopped because of an error on the server." } });
       }
     }
-    [...lines.push(decoder.decode()), ...lines.flush()].forEach(take);
-    flush("thinking", "content");
+    output.finish();
     if (job.stopped) addLine(job, { line: { stopped: true } });
     addLine(job, { line: { end: true } });
     job.done = true;

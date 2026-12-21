@@ -21,7 +21,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from model import Model
-from scan import TooLong, Turns, scan
+from scan import MAX_SCAN_SECONDS, TooLong, Turns, scan
 
 PORT = int(os.environ.get("PORT", "8080"))
 TOKEN = os.environ.get("MCP_AUTH_TOKEN", "")
@@ -51,11 +51,12 @@ server = MCPServer(name="llmlynx-guard", version="1.0.0")
 @server.tool(
     description=(
         "Scores a text for prompt injections. Returns JSON: { score, flagged, chunks, ms, model }, and for a "
-        "flagged text { chunk }: the text of the chunk with the highest score."
+        "flagged text { chunk }: the text of the chunk with the highest score. max_seconds: the most work on "
+        "the text (at most 170), not counting the wait behind other texts; past it, the text is too long."
     ),
     structured_output=False,
 )
-def guard_scan_text(text: str) -> str:
+def guard_scan_text(text: str, max_seconds: float | None = None) -> str:
     try:
         result = scan(
             text,
@@ -65,6 +66,7 @@ def guard_scan_text(text: str) -> str:
             threshold=THRESHOLD,
             model=MODEL.name,
             turns=TURNS,
+            max_seconds=min(max_seconds or MAX_SCAN_SECONDS, MAX_SCAN_SECONDS),
         )
     except TooLong:
         raise ToolError("The text is too long to scan in time.")

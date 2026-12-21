@@ -52,6 +52,72 @@
 /* A long label is cut off rather than wrapping the status line */
 .thinkingStatus { max-width: 100%; }
 
+/* Each delegated task branches off the current batch and opens independently. */
+.agentBranch {
+  position: relative;
+  padding-left: 21px;
+}
+.agentBranch::before,
+.moreAgents::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  border-left: 1px solid var(--border);
+  pointer-events: none;
+}
+.agentBranch::before {
+  top: 0;
+  height: 16px;
+  width: 10px;
+  border-bottom: 1px solid var(--border);
+  border-bottom-left-radius: 5px;
+}
+.moreAgents::after { top: 10px; bottom: 0; }
+.agentToggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+  gap: 10px;
+  padding: 3px 8px;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.agentToggle:hover, .agentToggle:focus-visible { background: var(--row-hover); }
+.agentToggle[aria-expanded="true"] .thinkingChevron { transform: rotate(90deg); }
+.agentName {
+  max-width: 50%;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 500;
+}
+.agentTrace {
+  margin: 0 0 4px 8px;
+  padding: 4px 0 4px 12px;
+  border-left: 1px solid var(--border);
+}
+.agentQuery {
+  margin-bottom: 8px;
+  padding: 6px 9px;
+  background: var(--field);
+  border-radius: 8px;
+  white-space: pre-wrap;
+}
+.agentAlert { color: var(--warning); }
+.agentReply { color: var(--text); }
+@media (pointer: coarse) {
+  .agentToggle { min-height: 40px; }
+  .agentBranch::before { height: 20px; }
+}
+
 /* In the messages' place while a conversation is being opened: only shows when that takes a moment */
 .opening { animation: openingAppear 0s linear 300ms both; }
 @keyframes openingAppear {
