@@ -8,6 +8,7 @@ import { useAgentList, useProviderModels } from "@/hooks/useModelCatalog";
 import { rememberChat } from "@/hooks/useLastChat";
 import { useSkillList } from "@/hooks/useSkillList";
 import { DEFAULT_MODELS, hasModel } from "@/lib/providers";
+import { DEFAULT_MAX_TOOL_CALLS } from "@/lib/agentTools";
 import { parseSelection, toSelection } from "@/lib/selection";
 import { hasSandboxContent } from "@/lib/sandboxContent";
 import { BUILTIN_COMMANDS, type SlashCommand } from "@/lib/skills";
@@ -49,7 +50,9 @@ export default function ChatClientPage({
   const accept = useAttachAccept(chosen.kind === "agent" ? chosen.value : null);
   // Whom the composer asks: the agent by its name (not known yet while the list loads), or the app's llynx
   const [agents] = useAgentList();
-  const asked = chosen.kind === "agent" ? agents.find((a) => a.id === chosen.value)?.name : "the llynx";
+  const agent = chosen.kind === "agent" ? agents.find((a) => a.id === chosen.value) : undefined;
+  const asked = chosen.kind === "agent" ? agent?.name : "the llynx";
+  const [maxToolCalls, setMaxToolCalls] = useState<number | null>(null);
   // The slash commands the composer offers: the chat's own, then those of the user's skills
   const skills = useSkillList();
   const commands = useMemo<SlashCommand[]>(
@@ -102,6 +105,7 @@ export default function ChatClientPage({
     conversationId: activeConversationId,
     selection,
     effort: effortChoices ? effortValue : undefined,
+    maxToolCalls: chosen.kind === "agent" ? maxToolCalls ?? undefined : undefined,
     ensureConversation,
     refreshConversations,
     setLiveCost: conversationList.setLiveCost,
@@ -111,6 +115,7 @@ export default function ChatClientPage({
       newConversation();
       reset();
       resetEffort();
+      setMaxToolCalls(null);
     },
   });
 
@@ -128,6 +133,7 @@ export default function ChatClientPage({
         if (count === opens.current) {
           loadHistory(opened);
           loadEffort(opened);
+          setMaxToolCalls(opened.maxToolCalls);
         }
       } catch {
         if (count === opens.current) noteFailure(OPEN_FAILED);
@@ -183,6 +189,7 @@ export default function ChatClientPage({
   function clearChat(draft = "") {
     reset();
     resetEffort();
+    setMaxToolCalls(null);
     setComposer(({ key }) => ({ key: key + 1, draft }));
   }
 
@@ -254,6 +261,8 @@ export default function ChatClientPage({
             accept={accept}
             context={context}
             effort={{ choices: effortChoices, value: effortValue, onChange: setEffort }}
+            toolLimit={{ value: agent ? maxToolCalls ?? agent.maxToolCalls ?? DEFAULT_MAX_TOOL_CALLS : null, onChange: setMaxToolCalls }}
+            canCompact={!!activeConversationId && !opening && !isStreaming && messages.some((message) => message.role === "user")}
             returned={returned}
             onSend={send}
             commands={commands}

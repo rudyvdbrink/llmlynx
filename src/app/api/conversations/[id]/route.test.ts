@@ -1,16 +1,38 @@
-// Tests of opening a conversation: a long one opens too, with each message's
-// files in the order they were attached.
-
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
+import { saveCheckpointStep } from "@/server/chat/persistence/conversation";
 import { prisma } from "@/server/db/prisma";
-import { newConversation, newUser } from "@/test/db";
+import { addMessage, newConversation, newUser } from "@/test/db";
+import { DELETE as undoCompact } from "./compact/route";
 import { GET } from "./route";
 
 let currentUser: { id: string } | null = null;
 vi.mock("@/server/auth/session", () => ({ getCurrentUser: async () => currentUser }));
 
 const get = (id: string) => GET(new Request(`http://pi:3000/api/conversations/${id}`), { params: Promise.resolve({ id }) });
+
+it("reopens a conversation with its original messages after undoing compaction", async () => {
+  const userId = await newUser();
+  currentUser = { id: userId };
+  const id = await newConversation(userId);
+  const messages = [
+    { role: "user", content: "Hey Jeff" },
+    { role: "assistant", content: "Hello!" },
+  ] as const;
+  for (const message of messages) await addMessage(id, message);
+  await saveCheckpointStep(id, "The user greeted Jeff.", { by: "user", upTo: 1 });
+
+  const request = new Request(`http://pi:3000/api/conversations/${id}/compact`, { method: "DELETE" });
+  const undone = await undoCompact(request, { params: Promise.resolve({ id }) });
+  expect(undone.status).toBe(204);
+
+  const reopened = await get(id);
+  expect(reopened.status).toBe(200);
+  const { conversation } = await reopened.json();
+  expect(conversation.messages).toHaveLength(messages.length);
+  expect(conversation.messages).toMatchObject(messages);
+  expect(conversation.maxToolCalls).toBeNull();
+});
 
 it("opens a conversation of more than 999 messages, with each message's files in the order they were attached", async () => {
   const userId = await newUser();

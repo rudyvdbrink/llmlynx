@@ -13,6 +13,7 @@ export type StreamRequest = {
   maxToolCalls?: number;
   toolContext?: ChatToolContext;
   forAgent?: boolean;
+  afterTools?: (output: Pick<Output, "signal" | "send">) => Promise<ViewMessage[]>;
 };
 
 type Output = {
@@ -35,7 +36,7 @@ export function streamReply(
   prepare: (output: Output) => Promise<Provider>,
   errorMessage: (error: unknown, hint: string) => string
 ): ReadableStream<Uint8Array> {
-  const { view, context: config, tools = [], maxToolCalls = DEFAULT_MAX_TOOL_CALLS, toolContext } = request;
+  const { view, context: config, tools = [], maxToolCalls = DEFAULT_MAX_TOOL_CALLS, toolContext, afterTools } = request;
   const abort = new AbortController();
   const { signal } = abort;
   const encoder = new TextEncoder();
@@ -55,6 +56,7 @@ export function streamReply(
         const window = config?.window ?? provider.window;
         await runToolLoop({
           tools, maxToolCalls, toolContext, reply, signal, view,
+          afterTools: afterTools && (() => afterTools({ signal, send })),
           isCancelled: () => signal.aborted,
           sendTool: (tool) => send({ tool }),
           sendFiles: (files) => send({ files }),

@@ -13,7 +13,7 @@ import { useAttachments } from "../hooks/useAttachments";
 import { useComposerCommands } from "../hooks/useComposerCommands";
 import { useComposerLayout } from "../hooks/useComposerLayout";
 import { AFTER, plainText } from "./commandText";
-import { EffortButton, EffortPanel, type EffortProps } from "./EffortPopover";
+import { EffortButton, EffortPanel, type EffortProps, type ToolLimitProps } from "./EffortPopover";
 import { TypeIcon } from "./FileCards";
 
 // The icons in the buttons
@@ -37,6 +37,8 @@ export default function Composer({
   accept,
   context,
   effort,
+  toolLimit,
+  canCompact,
   returned,
   draft,
   commands,
@@ -51,6 +53,8 @@ export default function Composer({
   accept: AttachAccept | null;
   context: ContextFill | null;
   effort: EffortProps; // the chat's effort, set in the pop-over of the context ring (see EffortPopover.tsx)
+  toolLimit: ToolLimitProps;
+  canCompact: boolean;
   returned: { key: number; items: Returned[] } | null;
   draft: string;
   commands: SlashCommand[];
@@ -129,7 +133,22 @@ export default function Composer({
   return (
     <>
       {/* Over the chat, above the composer: the context ring's pop-over, as the composer's box clips what it holds */}
-      {effortOpen && <EffortPanel id={effortPanelId} context={context} effort={effort} buttonRef={effortButtonRef} onClose={closeEffort} />}
+      {effortOpen && (
+        <EffortPanel
+          id={effortPanelId}
+          context={context}
+          effort={effort}
+          toolLimit={toolLimit}
+          canCompact={canCompact}
+          buttonRef={effortButtonRef}
+          onClose={closeEffort}
+          onCompact={() => {
+            closeEffort();
+            effortButtonRef.current?.focus();
+            onCompact("");
+          }}
+        />
+      )}
       {bubble.length > 0 && (
         // Over the chat, above the composer: what the commands the text could be do
         <div ref={bubbleRef} className={styles.commandBubble} role="listbox" aria-label="Commands">

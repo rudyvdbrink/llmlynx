@@ -1,5 +1,5 @@
 // The messages a user sends to a conversation while a job of it runs (see
-// jobs.ts) wait here, oldest first, and are sent when it ends (see send.ts).
+// jobs.ts) wait here, oldest first, for the next tool batch or job to end.
 // Their files stay drafts until then. One that cannot be sent when its turn
 // comes, such as to an agent that was deleted, keeps why, and the ones after
 // it wait with it, until the user takes it back.
@@ -8,6 +8,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/server/db/prisma";
 import type { FileCard } from "@/lib/files";
 import type { QueueItem } from "@/lib/types";
+import { saveToolLimit } from "../persistence/controls";
 import { emitUserEvent } from "./events";
 
 type Row = Prisma.QueuedMessageGetPayload<object>;
@@ -35,13 +36,22 @@ const itemOf = (row: Row): QueueItem => {
 };
 
 /** A queued message as it is sent: its text, its files, and what it is sent to. */
-export type Queued = { id: string; content: string; files: FileCard[]; model: string; requestId: string | null; error: string | null };
+export type Queued = {
+  id: string;
+  content: string;
+  files: FileCard[];
+  model: string;
+  maxToolCalls: number | null;
+  requestId: string | null;
+  error: string | null;
+};
 
 const queuedOf = (row: Row): Queued => ({
   id: row.id,
   content: row.content,
   files: cardsOf(row.uploads),
   model: row.model,
+  maxToolCalls: row.maxToolCalls,
   requestId: row.requestId,
   error: row.error,
 });
@@ -71,20 +81,22 @@ export async function addToQueue(data: {
   userId: string;
   content: string;
   model: string;
+  maxToolCalls?: number | null;
   files: FileCard[];
   requestId: string | null;
-}): Promise<QueueItem> {
-  const row = await prisma.queuedMessage.create({
-    data: {
-      conversationId: data.conversationId,
-      userId: data.userId,
-      content: data.content,
-      model: data.model,
-      ...(data.files.length ? { uploads: data.files as unknown as Prisma.InputJsonValue } : {}),
-      requestId: data.requestId,
-    },
+}, keepMaxToolCalls?: number): Promise<QueueItem> {
+  const { files, maxToolCalls, ...message } = data;
+  const queued = {
+    ...message,
+    maxToolCalls: maxToolCalls ?? null,
+    ...(files.length ? { uploads: files as unknown as Prisma.InputJsonValue } : {}),
+  };
+  if (keepMaxToolCalls === undefined) return itemOf(await prisma.queuedMessage.create({ data: queued }));
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.queuedMessage.create({ data: queued });
+    await saveToolLimit(tx, data.conversationId, keepMaxToolCalls);
+    return itemOf(row);
   });
-  return itemOf(row);
 }
 
 /** The message whose turn it is, if any. */
@@ -118,6 +130,7 @@ export async function holdQueued(conversationId: string, userId: string, queued:
       userId,
       content: queued.content,
       model: queued.model,
+      maxToolCalls: queued.maxToolCalls,
       ...(queued.files.length ? { uploads: queued.files as unknown as Prisma.InputJsonValue } : {}),
       requestId: queued.requestId,
       error,

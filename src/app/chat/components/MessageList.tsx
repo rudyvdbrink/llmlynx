@@ -6,7 +6,7 @@ import chatStyles from "../Chat.module.css";
 import composerStyles from "../Composer.module.css";
 import timelineStyles from "../Timeline.module.css";
 import MarkdownMessage from "./MarkdownMessage";
-import FileCards from "./FileCards";
+import UserMessage from "./UserMessage";
 import Reply from "./Reply";
 import CheckpointMarker, { FailureNote } from "./CheckpointMarker";
 import { TypeIcon } from "./FileCards";
@@ -16,7 +16,7 @@ import { formatSize } from "@/lib/files";
 import type { DisplayMessage, ReplyStatus } from "@/lib/types";
 
 /**
- * A message that waits for the reply to end (see server/chat/runtime/queue.ts): a
+ * A message waiting for delivery (see server/chat/runtime/queue.ts): a
  * user message with a quiet note below its text, and a quiet "Cancel send",
  * which puts it back in the composer. A message that could not be sent when
  * its turn came says why in place of the note.
@@ -120,17 +120,7 @@ function MessageList({
           const live = isStreaming && idx === messages.length - 1;
           return <Reply key={idx} msg={msg} live={live} status={live ? replyStatus : null} />;
         }
-        return (
-          <div key={idx} className={`${styles.messageRow} ${styles.user} ${msg.files?.length ? styles.withFiles : ""}`}>
-            {!!msg.files?.length && <FileCards files={msg.files} />}
-            {/* A message of only files has no bubble */}
-            {(!!msg.content || !msg.files?.length) && (
-              <div className={styles.bubble}>
-                <MarkdownMessage content={msg.content} commands={msg.commands ?? skillCommands} />
-              </div>
-            )}
-          </div>
-        );
+        return <UserMessage key={idx} content={msg.content} files={msg.files} commands={msg.commands ?? skillCommands} />;
       })}
       {queue.map((item) => (
         <QueuedMessage key={item.id} item={item} skillCommands={skillCommands} onCancel={onCancelQueued} />

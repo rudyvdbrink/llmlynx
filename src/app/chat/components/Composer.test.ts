@@ -28,6 +28,7 @@ beforeEach(async () => {
     agentId: "agent", isStreaming: false, context: null, returned: null,
     accept: { documents: true, images: false }, draft: "hello", commands: [],
     effort: { choices: null, value: null, onChange: vi.fn() },
+    toolLimit: { value: null, onChange: vi.fn() }, canCompact: false,
     onSend: send, onClear: vi.fn(), onCompact: vi.fn(), onCancel: vi.fn(),
   })));
   const input = container.querySelector("input")!;

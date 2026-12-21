@@ -413,6 +413,23 @@ export function CloudIcon(props: IconProps) {
   );
 }
 
+export function ThinkingIcon({ size = 16, className }: IconProps) {
+  return (
+    <span
+      className={className}
+      style={{
+        width: size,
+        height: size,
+        flex: "none",
+        backgroundColor: "currentColor",
+        // Scale past the SVG's built-in padding to match the other icons.
+        mask: 'url("/button_icon.svg") center / 175% no-repeat',
+      }}
+      aria-hidden="true"
+    />
+  );
+}
+
 // Lucide's "brain-circuit"
 export function BrainIcon(props: IconProps) {
   return (

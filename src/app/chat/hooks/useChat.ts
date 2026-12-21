@@ -19,7 +19,7 @@ export type { Returned, SentFile, ShownQueueItem } from "./useOutbox";
 // /api/live, which it opens again whenever it breaks. So a reply goes on when
 // the user opens another chat or loses the connection, shows on each of their
 // devices, and shows from where it is when they come back. A message sent
-// while a reply runs waits on the server until it ends (see
+// while a reply runs waits for a tool batch or the reply to end (see
 // server/chat/runtime/queue.ts); one that cannot reach the server waits here, and is
 // sent when the connection is back.
 
@@ -42,6 +42,8 @@ const newRequestId = () =>
 // The list of chats loads again this long after the last change it was told of
 const LIST_DELAY_MS = 400;
 
+const fileIdentity = (files: File[]) => files.map((file) => `${file.name}:${file.size}:${file.lastModified}`).join("|");
+
 /** The job the chat follows: the lines it had, up to `seq`, and the reply they made. */
 type Following = {
   job: JobInfo;
@@ -59,6 +61,7 @@ export function useChat({
   conversationId,
   selection,
   effort,
+  maxToolCalls,
   ensureConversation,
   refreshConversations,
   setLiveCost,
@@ -68,6 +71,7 @@ export function useChat({
   conversationId: string | null; // the conversation the chat shows; null for a new chat
   selection: string;
   effort: EffortValue | null | undefined; // the chat's effort (see lib/effort.ts); null: the model's default, undefined: not known, so the server decides
+  maxToolCalls?: number;
   ensureConversation: () => Promise<string>;
   refreshConversations: () => Promise<void>;
   // Shows what the conversation cost so far while the reply streams, until the list has it (null)
@@ -102,9 +106,9 @@ export function useChat({
   const listTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // The latest props, for the stream's handlers, which live longer than one render
-  const props = useRef({ selection, effort, ensureConversation, refreshConversations, setLiveCost, onReturned, onRemoved });
+  const props = useRef({ selection, effort, maxToolCalls, ensureConversation, refreshConversations, setLiveCost, onReturned, onRemoved });
   useEffect(() => {
-    props.current = { selection, effort, ensureConversation, refreshConversations, setLiveCost, onReturned, onRemoved };
+    props.current = { selection, effort, maxToolCalls, ensureConversation, refreshConversations, setLiveCost, onReturned, onRemoved };
   });
 
   const scheduleListRefresh = useCallback(() => {
@@ -118,6 +122,10 @@ export function useChat({
 
   // Set below: (re)opens /api/live
   const connectRef = useRef<() => void>(() => {});
+
+  const delivery = useRef<(result: Delivery) => void>(() => {});
+  const { queue, submit, showQueue, hasWaiting, onStarted, flushOutbox, cancel, cancelQueued } =
+    useOutbox(conversationId, conv, onReturned, (result) => delivery.current(result));
 
   /** The job is over: what it did stays, and the chat is free. */
   const endJob = useCallback(
@@ -170,13 +178,22 @@ export function useChat({
       }
       const next = readReplyLine(f.reply, line);
       if (next !== f.reply) {
+        const last = next.trace.at(-1);
+        if (next.trace !== f.reply.trace && last?.kind === "user") {
+          const { requestId, id, content, files } = last.message;
+          const originals = onStarted(requestId, id);
+          // A retry belongs to the newest user message. Other tabs may lack its browser files.
+          f.resend = requestId && originals.length === (files?.length ?? 0)
+            ? { requestId, content, files: fileIdentity(originals) } : null;
+          if (files?.length) setToolsDone((n) => n + 1);
+        }
         f.reply = next;
         showReply(next);
       }
       if (isToolLine(line.tool) && (line.tool.state === "done" || line.tool.state === "error")) setToolsDone((n) => n + 1);
       if (line.end === true) endJob(f);
     },
-    [endJob, noteFailure, settleCompaction, showReply, dispatch]
+    [endJob, noteFailure, settleCompaction, showReply, dispatch, onStarted]
   );
 
   /**
@@ -198,10 +215,6 @@ export function useChat({
     },
     [applyLine]
   );
-
-  const delivery = useRef<(result: Delivery) => void>(() => {});
-  const { queue, submit, showQueue, hasWaiting, onStarted, flushOutbox, cancel, cancelQueued } =
-    useOutbox(conversationId, conv, onReturned, (result) => delivery.current(result));
 
   /** Shows the conversation as the server has it, and follows the job that runs for it. */
   const show = useCallback(
@@ -391,7 +404,7 @@ export function useChat({
     async (text: string, files: SentFile[] = []) => {
       const content = text.trim();
       if (!content && !files.length) return;
-      const { selection, effort, ensureConversation } = props.current;
+      const { selection, effort, maxToolCalls, ensureConversation } = props.current;
 
       let conversationId: string;
       try {
@@ -409,12 +422,12 @@ export function useChat({
         connectRef.current();
       }
 
-      const fileKey = files.map(({ file }) => `${file.name}:${file.size}:${file.lastModified}`).join("|");
+      const fileKey = fileIdentity(files.map(({ file }) => file));
       const failedSend = failedSendRef.current;
       const requestId = failedSend?.content === content && failedSend.files === fileKey ? failedSend.requestId : newRequestId();
       failedSendRef.current = null;
       const resend: Resend = { content, files: fileKey, requestId };
-      const item: LocalSend = { requestId, conversationId, content, files, selection, effort, offline: false, tried: false };
+      const item: LocalSend = { requestId, conversationId, content, files, selection, effort, maxToolCalls, offline: false, tried: false };
 
       // While a reply runs, or messages wait before it, it waits too
       const waits = !!following.current || !!starting.current || hasWaiting(conversationId);

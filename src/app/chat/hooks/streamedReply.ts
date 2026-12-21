@@ -4,10 +4,10 @@
 
 import { withFileCards, type FileCard } from "@/lib/files";
 import { addReasoning, addText, upsertToolStep } from "@/lib/trace";
-import type { Checkpoint, ToolStep, TraceItem } from "@/lib/types";
+import type { Checkpoint, Interjection, ToolStep, TraceItem } from "@/lib/types";
 
 export type StreamedReply = {
-  // Everything the reply did so far, in order: reasoning, text, tool calls and checkpoints
+  // Everything in the reply so far, including user messages between tool rounds
   trace: TraceItem[];
   // The files the agent made, each once
   files: FileCard[];
@@ -49,6 +49,7 @@ export function readReplyLine(reply: StreamedReply, value: unknown): StreamedRep
     tool?: unknown;
     pause?: unknown;
     checkpoint?: unknown;
+    interjection?: Interjection;
     files?: unknown;
     images?: unknown;
     error?: unknown;
@@ -61,6 +62,11 @@ export function readReplyLine(reply: StreamedReply, value: unknown): StreamedRep
   // Sent before a request of the model, when they changed: the list in full
   if (isFileList(line?.images)) next = { ...next, imageFiles: line.images };
   if (isToolLine(line?.tool)) next = { ...next, trace: upsertToolStep(next.trace, line.tool) };
+  const input = line?.interjection;
+  if (input && typeof input.id === "string" && typeof input.content === "string" && Array.isArray(input.commands) &&
+      (!input.files || isFileList(input.files))) {
+    next = withTrace(next, [...next.trace, { kind: "user", message: input }]);
+  }
   // The reply waits: the tool line of that call offers the choice
   if (isPauseLine(line?.pause)) {
     next = { ...next, trace: upsertToolStep(next.trace, { id: line.pause.tool, pauseId: line.pause.id }) };

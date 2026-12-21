@@ -21,6 +21,7 @@ export async function GET() {
       name: true,
       baseModel: true,
       systemPrompt: true,
+      maxToolCalls: true,
       updatedAt: true,
       createdAt: true,
     },

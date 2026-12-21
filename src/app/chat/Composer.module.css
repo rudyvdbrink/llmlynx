@@ -331,8 +331,7 @@
   stroke-linecap: round;
   transition: stroke-dasharray 0.3s ease;
 }
-/* The pop-over, over the chat above the composer like the command bubble: the share of the context
-   window, then the effort control when the model has one */
+/* The settings pop-over, over the chat above the composer like the command bubble. */
 .effortPanel {
   position: absolute;
   right: 0;
@@ -341,18 +340,26 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-width: 240px;
+  width: min(288px, 100%);
   padding: 12px 14px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
+.effortHeader,
 .effortContext {
   display: flex;
   align-items: center;
   gap: 10px;
 }
+.effortHeader { justify-content: space-between; }
+.effortHeader .compactButton {
+  height: 32px;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+.effortContext { white-space: nowrap; }
 .effortPercent {
   font-size: 14px;
   font-variant-numeric: tabular-nums;
@@ -392,7 +399,7 @@
 .effortSwitch[aria-checked="true"] .effortKnob { left: 16px; }
 .effortSwitch:focus-visible { outline: none; }
 .effortSwitch:focus-visible .effortTrack { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }
-/* A model with levels: a slider, a dot under each of its stops, and the name of the level it is at */
+/* A slider with an icon and its current value */
 .effortSlider {
   display: flex;
   align-items: center;
@@ -404,7 +411,7 @@
 }
 .effortRange {
   flex: 1;
-  min-width: 160px;
+  min-width: 0;
 }
 .effortStops {
   position: relative;

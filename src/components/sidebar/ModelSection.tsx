@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import styles from "./Sidebar.module.css";
 import ModelPicker, { type PickerItem } from "./ModelPicker";
-import { BrainIcon, CloudIcon, HouseIcon, RobotIcon } from "@/components/icons";
+import { BrainIcon, CloudIcon, HouseIcon, RobotIcon, ThinkingIcon } from "@/components/icons";
 import { useAgentList, useAgentStatuses, useProviderModels, useProviderSettings } from "@/hooks/useModelCatalog";
 import { DEFAULT_MODELS, isKeyProvider, isProviderReady, PROVIDER_LABELS, PROVIDERS } from "@/lib/providers";
 import {
@@ -115,7 +115,7 @@ export default function ModelSection({
         disabled={disabled}
       />
       <ModelPicker
-        icon={<BrainIcon />}
+        icon={isAgent ? <ThinkingIcon className={styles.rowIcon} /> : <BrainIcon />}
         label={isAgent ? "Agent" : "Model"}
         items={items}
         value={current.value}

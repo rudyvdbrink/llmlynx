@@ -395,7 +395,26 @@ export async function loadView(conversationId: string, options: ViewOptions): Pr
     }
   }
 
-  await addUserFiles(users, options.files);
+  await prepareUsers(users, options.files);
+  const view = checkpoint ? withSummary(messages, summaryText(checkpoint)) : messages;
+  const offered = new Set(options.tools);
+  return textForm(view, offered, offered.size === 0);
+}
+
+/** Read only the new user steps. Rebuilding the whole view would lose live provider reasoning. */
+export async function interjectionView(ids: string[], files: FileHistoryOptions | undefined): Promise<UserMessage[]> {
+  const rows = await prisma.message.findMany({
+    where: { id: { in: ids }, role: "user" }, orderBy: { position: "asc" }, select: STEP_SELECT,
+  });
+  const users = rows.map((row) => ({
+    row, message: { role: "user" as const, content: row.content, rowId: row.id, position: row.position },
+  }));
+  await prepareUsers(users, files);
+  return users.map(({ message }) => message);
+}
+
+async function prepareUsers(users: { message: UserMessage; row: StepRow }[], files: FileHistoryOptions | undefined) {
+  await addUserFiles(users, files);
   for (const { message, row } of users) {
     const meta = (row.metadata ?? {}) as { memory?: unknown; memoryCleared?: unknown };
     // The skills the user gave with their commands go before their text (see saveCommandSkills)
@@ -406,10 +425,6 @@ export async function loadView(conversationId: string, options: ViewOptions): Pr
     message.content = withMemory(message.content, memory);
     message.memory = memory;
   }
-
-  const view = checkpoint ? withSummary(messages, summaryText(checkpoint)) : messages;
-  const offered = new Set(options.tools);
-  return textForm(view, offered, offered.size === 0);
 }
 
 /** Adds their files to the user messages: the text of the files and, for a model that can see, their images. */

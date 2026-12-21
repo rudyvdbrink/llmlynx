@@ -18,6 +18,7 @@ export type OpenedConversation = {
   messages: DisplayMessage[];
   context: ContextFill | null;
   effort: KeptEffort | null;
+  maxToolCalls: number | null;
   job: JobInfo | null;
   queue: QueueItem[];
 };
@@ -41,6 +42,7 @@ export async function readConversation(id: string): Promise<OpenedConversation> 
     })),
     context: conversation.context ?? null,
     effort: toKeptEffort(conversation.effort),
+    maxToolCalls: conversation.maxToolCalls ?? null,
     job: conversation.job ?? null,
     queue: conversation.queue ?? [],
   };

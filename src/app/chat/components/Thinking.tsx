@@ -66,7 +66,7 @@ export function useShowToolCall(trace: TraceItem[], show: (id: string) => void) 
  * Reasoning is rendered as markdown, prepared so that what models do not mean
  * as formatting (such as "2*3") stays as written; see ReasoningText.tsx.
  */
-function Thinking({ trace = [], status }: { trace?: TraceItem[]; status: ReplyStatus | "done" | null }) {
+function Thinking({ trace = [], status }: { trace?: Exclude<TraceItem, { kind: "text" | "user" }>[]; status: ReplyStatus | "done" | null }) {
   const done = status === "done";
   const [open, setOpen] = useState(false);
   const expanded = !done || open;

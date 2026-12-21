@@ -73,6 +73,57 @@ it("resumes after the last line and ignores duplicate text", async () => {
   expect(chat.isStreaming).toBe(false);
 });
 
+it("keeps an interjection in the reply across replay and a late queue acknowledgement", async () => {
+  const pending = Promise.withResolvers<Response>();
+  post.mockResolvedValueOnce(Response.json({ job })).mockReturnValueOnce(pending.promise);
+  await act(() => chat.send("Hello"));
+  let sending: Promise<void>;
+  await act(async () => { sending = chat.send("Focus"); });
+  const queued = { id: "q", requestId: post.mock.calls[1][0].requestId, content: "Focus" };
+  const interjection = { ...queued, commands: [] };
+  const line = { j: job.id, s: 2, interjection };
+  await act(async () => {
+    const { push } = streams.at(-1)!;
+    push({ queue: { conversationId: "chat1", items: [queued] } });
+    push({ j: job.id, s: 1, message: { thinking: "Plan" } });
+    push(line);
+  });
+  expect(chat.queue).toEqual([]);
+  expect(chat.messages.at(-1)?.trace?.at(-1)).toEqual({ kind: "user", message: interjection });
+  await act(async () => {
+    pending.resolve(Response.json({ queued }));
+    await sending;
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(chat.queue).toEqual([]);
+  await act(async () => {
+    const { push } = streams.at(-1)!;
+    push(line);
+    push({ j: job.id, s: 3, message: { content: "Done" } });
+    push({ j: job.id, s: 4, end: true });
+  });
+  expect(chat.messages.map((m) => m.content)).toEqual(["Hello", "Done"]);
+  expect(chat.messages[1].trace?.map((t) => t.kind)).toEqual(["reasoning", "user", "text"]);
+});
+
+it("retries a failed interjection with files under its own request id", async () => {
+  post.mockResolvedValueOnce(Response.json({ job })).mockImplementationOnce((body) => Response.json({
+    queued: { id: "q", content: body.message, requestId: body.requestId, files: [{ id: "draft1", name: file.name }] },
+  }));
+  await act(() => chat.send("Hello"));
+  await act(() => chat.send("Focus", files));
+  const { requestId } = post.mock.calls[1][0];
+  await act(async () => {
+    const { push } = streams.at(-1)!;
+    push({ j: job.id, s: 1, interjection: { id: "q", content: "Focus", requestId, commands: [], files: [{ id: "stored", name: file.name }] } });
+    push({ j: job.id, s: 2, error: "Could not answer" });
+    push({ j: job.id, s: 3, end: true });
+  });
+  post.mockResolvedValueOnce(Response.json({ job: { ...job, id: "retry" } }));
+  await act(() => chat.send("Focus", files));
+  expect(post.mock.calls[2][0].requestId).toBe(requestId);
+});
+
 it("retries an offline send under the original request id", async () => {
   post.mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(Response.json({ job }));
   await act(() => chat.send("Hello"));

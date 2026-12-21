@@ -37,6 +37,7 @@ export async function GET(_req: Request, ctx: Ctx) {
       pinnedAt: true,
       cost: true,
       effort: true,
+      maxToolCalls: true,
       createdAt: true,
       updatedAt: true,
       // The user's messages, every step of the replies, tool steps included, and the checkpoints

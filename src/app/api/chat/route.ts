@@ -3,17 +3,18 @@ import { getCurrentUser } from "@/server/auth/session";
 import { sendMessage } from "@/server/chat/runtime/send";
 import { isEffortValue } from "@/lib/effort";
 import { MAX_FILES_PER_MESSAGE } from "@/lib/files";
+import { validateMaxToolCalls } from "@/lib/agentTools";
 
 export const runtime = "nodejs";
 
 // POST /api/chat
 // body: { message: string, model?: string, agentId?: string, conversationId?: string, requestId?: string, uploads?: string[], retry?: boolean,
-//         effort?: boolean | string | null }
+//         effort?: boolean | string | null, maxToolCalls?: number }
 // Sends the user's message to a conversation (a new one without
 // `conversationId`). The reply runs on the server as a job, apart from this
 // request (see server/chat/runtime/jobs.ts), and the chat follows it over /api/live.
-// While a job of the conversation runs, the message waits in its queue and is
-// sent when that ends (see server/chat/runtime/send.ts).
+// While a job runs, the message waits for its next completed tool batch or
+// the end of the job (see server/chat/runtime/send.ts).
 // `model` is a selection ("ollama:<name>" | "openai:<name>" | "openrouter:<name>")
 // or a plain Ollama model name; `agentId` picks an agent instead. Each user's
 // own Ollama server and API keys are used.
@@ -29,6 +30,7 @@ export const runtime = "nodejs";
 // when the model takes the value: null takes it back to the model's default,
 // and without it the chat's effort stays as it is, or is what the user last
 // set, where the model takes the same values.
+// `maxToolCalls` overrides the agent's limit for this conversation. Zero means no limit.
 // Responds with { conversationId } and { job } (a reply started), { queued }
 // (the message waits) or { delivered: true } (a retry of a send that arrived).
 
@@ -58,6 +60,8 @@ export async function POST(req: NextRequest) {
   if (uploads.length > MAX_FILES_PER_MESSAGE) {
     return new Response(`At most ${MAX_FILES_PER_MESSAGE} files per message.`, { status: 400 });
   }
+  const toolLimit = validateMaxToolCalls(body.maxToolCalls);
+  if (!toolLimit.ok) return new Response(toolLimit.message, { status: 400 });
 
   const outcome = await sendMessage({
     userId: user.id,
@@ -68,6 +72,7 @@ export async function POST(req: NextRequest) {
     uploads,
     requestId: typeof body.requestId === "string" && REQUEST_ID.test(body.requestId) ? body.requestId : null,
     retry: body.retry === true,
+    maxToolCalls: body.maxToolCalls == null ? undefined : toolLimit.value,
     ...("effort" in body ? { effort: body.effort === null ? null : isEffortValue(body.effort) ? body.effort : undefined } : {}),
   });
   if ("error" in outcome) return new Response(outcome.error, { status: outcome.status });
