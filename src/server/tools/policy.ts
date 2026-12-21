@@ -26,12 +26,13 @@ function unavailableReason(def: ToolDefinition, capabilities: string[] | null): 
  * and may use some of the user's secrets (`secrets`) gets load_secret. One
  * with skills (`skills`) gets load_skill, also without other tools.
  */
-export function toolsFor(agent: { tools: unknown } | null, capabilities: string[] | null, secrets = false, skills = false): ToolDefinition[] {
+export function toolsFor(agent: { tools: unknown } | null, capabilities: string[] | null, secrets = false, skills = false, subagents: string[] = []): ToolDefinition[] {
   if (!agent) return [];
   const checked = validateAgentTools(agent.tools);
   const names: ToolName[] = checked.ok ? [...checked.value] : [];
   const usable = () => TOOL_DEFINITIONS.filter((def) => names.includes(def.name) && !unavailableReason(def, capabilities));
   if (skills) names.push("load_skill");
+  if (subagents.length) names.push("call_subagent");
   // Skills alone need no other tools
   if (names.length === (skills ? 1 : 0)) return usable();
   if (names.some((name) => FILE_TOOL_NAMES.includes(name))) names.push("share_file", "view_image");
@@ -48,7 +49,10 @@ export function toolsFor(agent: { tools: unknown } | null, capabilities: string[
   if (has("run_code")) names.push("read_run_log");
   names.push("read_result");
   if (SANDBOX_WORK_TOOLS.some(has)) names.push("update_notes");
-  return usable();
+  return usable().map((def) => def.name !== "call_subagent" ? def : {
+    ...def,
+    parameters: { ...def.parameters, properties: { ...def.parameters.properties, agent: { type: "string", enum: subagents } } },
+  });
 }
 
 /**

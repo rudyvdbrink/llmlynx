@@ -1,9 +1,11 @@
 import { DEFAULT_MAX_TOOL_CALLS } from "@/lib/agentTools";
+import { toolStepId } from "@/lib/trace";
 import type { ToolDefinition } from "@/server/tools/definitions";
 import { openContext, type ContextConfig } from "../context/context";
 import type { AssistantReply } from "../persistence/reply";
 import { runToolLoop, type ChatToolContext, type ModelTurn } from "../execution/toolLoop";
 import type { ViewMessage } from "../context/view";
+import type { AgentScope } from "../execution/subagents";
 
 export type StreamRequest = {
   model: string;
@@ -12,6 +14,8 @@ export type StreamRequest = {
   tools?: ToolDefinition[];
   maxToolCalls?: number;
   toolContext?: ChatToolContext;
+  scope?: AgentScope;
+  onAnswer?: (text: string) => void;
   forAgent?: boolean;
   afterTools?: (output: Pick<Output, "signal" | "send">) => Promise<ViewMessage[]>;
 };
@@ -56,12 +60,15 @@ export function streamReply(
         const window = config?.window ?? provider.window;
         await runToolLoop({
           tools, maxToolCalls, toolContext, reply, signal, view,
+          scope: request.scope,
+          sendEvent: send,
+          onAnswer: request.onAnswer,
           afterTools: afterTools && (() => afterTools({ signal, send })),
           isCancelled: () => signal.aborted,
-          sendTool: (tool) => send({ tool }),
+          sendTool: (tool) => send({ tool: { ...tool, id: toolStepId(tool.id, toolContext?.subagentRunId) } }),
           sendFiles: (files) => send({ files }),
           sendImages: (images) => send({ images }),
-          sendPause: (pause) => send({ pause }),
+          sendPause: (pause) => send({ pause: { ...pause, tool: toolStepId(pause.tool, toolContext?.subagentRunId) } }),
           sendError: (error) => send({ error }),
           context: config && window ? openContext({ config, window, reply, signal, ask: provider.ask, send }) : null,
           nextTurn: provider.nextTurn,
@@ -79,7 +86,7 @@ export function streamReply(
     },
     cancel() {
       abort.abort();
-      return persist();
+      return Promise.all([persist(), request.scope?.drain()]).then(() => {});
     },
   });
 }

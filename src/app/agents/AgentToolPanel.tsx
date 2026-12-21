@@ -1,11 +1,15 @@
 "use client";
 
 import { useRef } from "react";
-import { HelpIcon, SpannerIcon } from "@/components/icons";
+import { HelpIcon, RobotIcon, SpannerIcon } from "@/components/icons";
 import { ToolStepIcon } from "@/components/ToolStepIcon";
 import form from "@/components/Form.module.css";
 import Slider from "@/components/Slider";
-import { AGENT_TOOL_INFO, AGENT_TOOLS, MAX_TOOL_CALLS_LIMIT, TOOL_REQUIRES, type AgentToolName } from "@/lib/agentTools";
+import {
+  AGENT_TOOL_INFO, AGENT_TOOLS, CUSTOM_SUBAGENT, MAX_SUBAGENTS_LIMIT,
+  MAX_TOOL_CALLS_LIMIT, SUBAGENT_LABEL, TOOL_REQUIRES, type AgentToolName,
+} from "@/lib/agentTools";
+import { parseBaseModel } from "@/lib/selection";
 import styles from "./Agents.module.css";
 import CheckRow from "./CheckRow";
 import Collapsible from "./Collapsible";
@@ -14,8 +18,74 @@ import type { useAgentEditor } from "./useAgentEditor";
 
 const MAX_TOOL_CALLS_HELP = "After this many tool calls, the agent answers with what it has found. 0 means no limit.";
 
+function CallLimit({ id, label, help, min, max, value, onChange, saving, off }: {
+  id: string; label: string; help: string; min: number; max: number; value: number;
+  onChange: (value: number) => void; saving: boolean; off: boolean;
+}) {
+  const controls = { min, max, value, step: 1, disabled: saving || off };
+  return (
+    <div className={`${styles.grid} ${off ? styles.toolLimitOff : ""}`}>
+      <div className={styles.optionRow} title={help}>
+        <label className={form.label} htmlFor={id}>{label}</label>
+        <div className={styles.optionControls}>
+          <Slider {...controls} id={id} onChange={(e) => onChange(Number(e.target.value))} />
+          <input
+            {...controls}
+            className={form.input}
+            type="number"
+            aria-label={label}
+            onChange={(e) => {
+              const n = Math.round(e.target.valueAsNumber);
+              if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n)));
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function SubagentPanel({
+  agents, agentId, saving, subagents, setSubagents, maxSubagents, setMaxSubagents, toolAvailability,
+}: ReturnType<typeof useAgentEditor>["subagentPanel"]) {
+  const choices = [
+    { id: CUSTOM_SUBAGENT, name: "Custom", detail: "Same settings", help: "Starts a fresh copy with this agent’s tools, settings and secrets." },
+    ...agents.filter((agent) => agent.id !== agentId).map(({ id, name, baseModel }) => ({
+      id, name, detail: parseBaseModel(baseModel)?.model, help: `Uses ${name}’s own tools, settings and secrets.`,
+    })),
+  ];
+  const reason = toolAvailability?.find((t) => t.name === "call_subagent" && !t.available)?.reason;
+  return (
+    <Collapsible title={SUBAGENT_LABEL} icon={<RobotIcon />}>
+      <div className={styles.collapsibleStack}>
+        <div className={`${styles.toolList} ${styles.subagentList}`}>
+          {choices.map(({ id, name, detail, help }) => (
+            <CheckRow
+              key={id}
+              label={name}
+              icon={<RobotIcon />}
+              detail={detail}
+              help={`${help} Only the task is sent. The sandbox is shared.`}
+              checked={subagents.includes(id)}
+              onChange={(on) => setSubagents((ids) => on ? [...ids, id] : ids.filter((v) => v !== id))}
+              disabled={saving}
+              reason={reason}
+            />
+          ))}
+        </div>
+        <CallLimit
+          id="max-subagents" label="Max subagents per reply"
+          help="Each call counts toward the tool limit. Nested calls also count toward this reply’s subagent limit."
+          min={1} max={MAX_SUBAGENTS_LIMIT} value={maxSubagents} onChange={setMaxSubagents}
+          saving={saving} off={!choices.some(({ id }) => subagents.includes(id))}
+        />
+      </div>
+    </Collapsible>
+  );
+}
+
 export default function AgentToolPanel({
-  provider, saving, infoLoading, tools, setTools, maxToolCalls, setMaxToolCalls, windowHint, toolAvailability,
+  provider, saving, infoLoading, tools, setTools, maxToolCalls, setMaxToolCalls, windowHint, toolAvailability, delegates,
 }: ReturnType<typeof useAgentEditor>["toolPanel"]) {
   const toolsHelpRef = useRef<HTMLDialogElement | null>(null);
 
@@ -72,41 +142,11 @@ export default function AgentToolPanel({
             );
           })}
         </div>
-        <div className={`${styles.grid} ${tools.length === 0 ? styles.toolLimitOff : ""}`}>
-          <div className={styles.optionRow} title={MAX_TOOL_CALLS_HELP}>
-            <label className={form.label} htmlFor="max-tool-calls">
-              Max tool calls per reply
-            </label>
-            <div className={styles.optionControls}>
-              <Slider
-                id="max-tool-calls"
-                min={0}
-                max={MAX_TOOL_CALLS_LIMIT}
-                step={1}
-                value={maxToolCalls}
-                onChange={(e) => setMaxToolCalls(Number(e.target.value))}
-                disabled={saving || tools.length === 0}
-              />
-              <input
-                className={form.input}
-                type="number"
-                min={0}
-                max={MAX_TOOL_CALLS_LIMIT}
-                step={1}
-                value={maxToolCalls}
-                aria-label="Max tool calls per reply"
-                onChange={(e) => {
-                  // Typed values are kept within the slider's range; a cleared box keeps the last value
-                  const n = Math.round(Number(e.target.value));
-                  if (e.target.value !== "" && Number.isFinite(n)) {
-                    setMaxToolCalls(Math.min(MAX_TOOL_CALLS_LIMIT, Math.max(0, n)));
-                  }
-                }}
-                disabled={saving || tools.length === 0}
-              />
-            </div>
-          </div>
-        </div>
+        <CallLimit
+          id="max-tool-calls" label="Max tool calls per reply" help={MAX_TOOL_CALLS_HELP}
+          min={0} max={MAX_TOOL_CALLS_LIMIT} value={maxToolCalls} onChange={setMaxToolCalls}
+          saving={saving} off={!tools.length && !delegates}
+        />
         {windowHint && <p className={styles.toolHint}>{windowHint}</p>}
       </div>
       <HelpDialog dialogRef={toolsHelpRef} title="Tools">

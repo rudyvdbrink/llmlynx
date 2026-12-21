@@ -20,6 +20,9 @@ import {
 } from "@/lib/agentSettings";
 import {
   DEFAULT_MAX_TOOL_CALLS,
+  DEFAULT_MAX_SUBAGENTS,
+  subagentIds,
+  validMaxSubagents,
   contextWindowHint,
   validateAgentSecrets,
   validateAgentTools,
@@ -59,6 +62,8 @@ export function useAgentEditor(initialAgentId: string | null, onDeleted: (id: st
   // Says so when the context window is small for the agent's tools
   const windowHint = provider === "ollama" ? contextWindowHint(tools, Number(opts.ollama.num_ctx ?? 0)) : null;
   const [maxToolCalls, setMaxToolCalls] = useState(DEFAULT_MAX_TOOL_CALLS);
+  const [subagents, setSubagents] = useState<string[]>([]);
+  const [maxSubagents, setMaxSubagents] = useState(DEFAULT_MAX_SUBAGENTS);
   // The user's secrets (null until they are in), and the ids of those the agent may use; none until checked
   const [secretList, setSecretList] = useState<SecretSummary[] | null>(null);
   const [secretIds, setSecretIds] = useState<string[]>([]);
@@ -175,6 +180,8 @@ export function useAgentEditor(initialAgentId: string | null, onDeleted: (id: st
     setLoadedNumCtx(null);
     setTools([]);
     setMaxToolCalls(DEFAULT_MAX_TOOL_CALLS);
+    setSubagents([]);
+    setMaxSubagents(DEFAULT_MAX_SUBAGENTS);
     setSecretIds([]);
     setSkillIds([]);
   }
@@ -206,6 +213,8 @@ export function useAgentEditor(initialAgentId: string | null, onDeleted: (id: st
       setTools(savedTools.ok ? savedTools.value : []);
       const savedMax = validateMaxToolCalls(a.maxToolCalls);
       setMaxToolCalls(savedMax.ok ? savedMax.value : DEFAULT_MAX_TOOL_CALLS);
+      setSubagents(subagentIds(a.subagents) ?? []);
+      setMaxSubagents(validMaxSubagents(a.maxSubagents) ? a.maxSubagents : DEFAULT_MAX_SUBAGENTS);
       const savedSecrets = validateAgentSecrets(a.secrets);
       setSecretIds(savedSecrets.ok ? savedSecrets.value : []);
       const savedSkills = validateAgentSkills(a.skills);
@@ -258,6 +267,8 @@ export function useAgentEditor(initialAgentId: string | null, onDeleted: (id: st
         settings: settingsToSave(),
         tools,
         maxToolCalls,
+        subagents,
+        maxSubagents,
         secrets: secretIds,
         skills: skillIds,
       }),
@@ -359,6 +370,7 @@ export function useAgentEditor(initialAgentId: string | null, onDeleted: (id: st
     modelsLoading, modelsError, modelNotice, hasModels: models.length > 0, hasAgents: providerAgents.length > 0,
     shownInfo, infoLoading, opts, setOpt, resetOptions, toolAvailability,
     skillList, skillIds, setSkillIds, secretList, secretIds, setSecretIds,
-    toolPanel: { provider, saving, infoLoading, tools, setTools, maxToolCalls, setMaxToolCalls, windowHint, toolAvailability },
+    toolPanel: { provider, saving, infoLoading, tools, setTools, maxToolCalls, setMaxToolCalls, windowHint, toolAvailability, delegates: !!subagents.length },
+    subagentPanel: { agents, agentId, saving, subagents, setSubagents, maxSubagents, setMaxSubagents, toolAvailability },
   };
 }

@@ -34,9 +34,25 @@ export type ToolName =
   | "edit_files"
   | "read_run_log"
   | "read_result"
+  | "call_subagent"
   | "update_notes";
 
-export type ToolIcon = "globe" | "spanner" | "file" | "code" | "package" | "git";
+export type ToolIcon = "globe" | "spanner" | "file" | "code" | "package" | "git" | "agent";
+
+export const SUBAGENT_LABEL = "Subagents";
+export const CUSTOM_SUBAGENT = "custom";
+export const DEFAULT_MAX_SUBAGENTS = 3;
+export const MAX_SUBAGENTS_LIMIT = 50;
+
+export function subagentIds(value: unknown): string[] | null {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.some((id) => typeof id !== "string" || !id || id.length > 64)) return null;
+  return [...new Set<string>(value)];
+}
+
+export function validMaxSubagents(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_SUBAGENTS_LIMIT;
+}
 
 export const AGENT_TOOL_INFO = {
   web_search: {
@@ -187,6 +203,7 @@ export function isAgentTool(value: unknown): value is AgentToolName {
 
 /** The icon for a tool step in the chat view; tools that no longer exist get the spanner. */
 export function toolIcon(name: string): ToolIcon {
+  if (name === "call_subagent") return "agent";
   if (["share_file", "view_image", "undo_file", "search_workspace", "edit_files", "update_notes"].includes(name)) return "file";
   if (name === "read_run_log") return "code";
   if ((BROWSER_TOOL_NAMES as readonly string[]).includes(name) || name === "browser_click_point" || name === "load_secret") return "globe";

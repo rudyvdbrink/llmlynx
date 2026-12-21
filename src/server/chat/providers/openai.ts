@@ -407,8 +407,8 @@ export function streamOpenAIChat(
     async ({ signal, send }) => {
       send({ status: "thinking" });
       // { cost } lines tell the client what the conversation cost so far, while the reply streams
-      const [prices, stored] = await Promise.all([getModelPrices(provider, model), reply.readCost()]);
-      const cost = createCostMeter({ provider, prices, stored, save: reply.saveCost, send: (usd) => send({ cost: usd }) });
+      const [prices, stored] = await Promise.all([getModelPrices(provider, model), request.scope ? request.scope.costs.total : reply.readCost()]);
+      const cost = createCostMeter({ provider, prices, stored, costs: request.scope?.costs, save: reply.saveCost, send: (usd) => send({ cost: usd }) });
       const context: ApiChatContext = {
         client,
         provider,
@@ -433,24 +433,29 @@ export function streamOpenAIChat(
         cost,
       };
       const chat = useResponses ? responsesChat(context) : chatCompletions(context);
+      // Failed requests never report usage. Remove their estimate from the shared chat total.
+      async function failed(error: unknown): Promise<never> {
+        await cost.endRequest(undefined);
+        throw error;
+      }
       const historyKey = `${provider}:${model}`;
       let asNotes = REFUSES_TOOL_HISTORY.has(historyKey);
       // Earlier replies as text notes, the reply that is running as it is
       const forModel = (all: ViewMessage[]) => (asNotes ? textForm(all, new Set(), true, replyStart(all)) : all);
       return {
-        ask: chat.ask,
+        ask: (all) => chat.ask(all).catch(failed),
         async nextTurn(all, mayCallTools) {
           try {
-            return await chat.turn(forModel(all), mayCallTools);
+            return await chat.turn(forModel(all), mayCallTools).catch(failed);
           } catch (err) {
             if (asNotes || signal.aborted || !isRefusedRequest(err) || !hasEarlierCalls(all)) throw err;
             console.warn(`${historyKey} refused a request with the tool calls of earlier replies; sending them as text: ${errorMessage(err)}`);
             asNotes = true;
             REFUSES_TOOL_HISTORY.add(historyKey);
-            return chat.turn(forModel(all), mayCallTools);
+            return chat.turn(forModel(all), mayCallTools).catch(failed);
           }
         },
-        plainTurn: (all) => chat.plainTurn(all),
+        plainTurn: (all) => chat.plainTurn(all).catch(failed),
       };
     },
     (err, hint) => isModelGone(err)

@@ -182,6 +182,19 @@ def test_a_text_that_takes_too_long_is_given_up(words, scorer):
         run(text, words, scorer, max_seconds=-1)
 
 
+def test_the_wait_for_turns_does_not_count_toward_the_time_limit(words, scorer):
+    turns = Turns(1)
+    text = " ".join(f"w{i}" for i in range(SIZE + STRIDE * 15))  # 16 chunks: 2 batches
+    result: dict = {}
+    with turns:
+        # Waits for its first turn, then its second batch is checked against the time limit
+        thread = threading.Thread(target=lambda: result.update(run(text, words, scorer, turns=turns, max_seconds=0.2)))
+        thread.start()
+        time.sleep(0.4)
+    thread.join()
+    assert result["chunks"] == 16
+
+
 # --- One batch at a time, first come first served
 
 

@@ -4,7 +4,7 @@ import { nextPosition, SAVE_TIMEOUT_MS } from "./conversation";
 
 export type StepWriter = ReturnType<typeof createStepWriter>;
 
-export function createStepWriter(conversationId: string, modelKey: string, whileStoring: <T>(save: Promise<T>) => Promise<T>) {
+export function createStepWriter(conversationId: string, modelKey: string, whileStoring: <T>(save: Promise<T>) => Promise<T>, subagentRunId?: string) {
   /**
    * Stores one step of the reply as the conversation's next message, or in
    * place of the stored step `replaces`, whose attachments it keeps. Does
@@ -30,7 +30,7 @@ export function createStepWriter(conversationId: string, modelKey: string, while
       } satisfies Prisma.MessageSelect;
       const message = replaces
         ? await tx.message.update({ where: { id: replaces }, data, select })
-        : await tx.message.create({ data: { ...data, conversationId, position: await nextPosition(tx, conversationId) }, select });
+        : await tx.message.create({ data: { ...data, conversationId, subagentRunId, position: await nextPosition(tx, conversationId) }, select });
       await tx.conversation.update({
         where: { id: conversationId },
         data: { updatedAt: new Date(), model: modelKey },

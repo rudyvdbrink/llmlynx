@@ -49,6 +49,7 @@ function reopened(steps: Step[]) {
   type Row = Parameters<typeof toDisplayMessages>[0][number];
   const row = (fields: Partial<Row>): Row => ({
     id: String(Math.random()),
+    subagentRunId: null,
     position: 0,
     role: "assistant",
     content: "",

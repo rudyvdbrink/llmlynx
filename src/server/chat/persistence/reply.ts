@@ -83,6 +83,7 @@ export function createAssistantReply({
   drafts = false,
   draftMs = DRAFT_MS,
   redactor = NO_REDACTION,
+  subagentRunId,
 }: {
   conversationId: string;
   userId: string;
@@ -93,6 +94,7 @@ export function createAssistantReply({
   drafts?: boolean;
   draftMs?: number;
   redactor?: Redactor;
+  subagentRunId?: string;
 }): AssistantReply {
   const clean = redactor.text;
   let text = "";
@@ -119,7 +121,7 @@ export function createAssistantReply({
     return save;
   }
 
-  const saveStep = createStepWriter(conversationId, modelKey, whileStoring);
+  const saveStep = createStepWriter(conversationId, modelKey, whileStoring, subagentRunId);
 
   /**
    * Stores the step being collected as it is so far: a new step the first
@@ -167,7 +169,9 @@ export function createAssistantReply({
         content: clean(text),
         reasoning: clean(reasoning) || null,
         ...(Object.keys(metadata).length ? { metadata } : {}),
-        ...(toolCalls ? { toolCalls: redactor.deep(toolCalls) as Prisma.InputJsonValue } : {}),
+        ...(toolCalls ? { toolCalls: toolCalls.map(({ subagent, ...call }) => ({
+          ...redactor.deep(call), ...(subagent ? { subagent } : {}),
+        })) as Prisma.InputJsonValue } : {}),
       };
       let step: { id: string; position: number };
       if (draft) {
@@ -218,7 +222,7 @@ export function createAssistantReply({
     async saveCheckpoint(summary, meta) {
       if (saved) return null;
       try {
-        return await whileStoring(saveCheckpointStep(conversationId, clean(summary), meta));
+        return await whileStoring(saveCheckpointStep(conversationId, clean(summary), meta, subagentRunId));
       } catch (err) {
         console.error(`Storing a checkpoint failed: ${(err as Error)?.message || err}`);
         return null;

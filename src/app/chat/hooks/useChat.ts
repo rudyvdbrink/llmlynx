@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseSelection } from "@/lib/selection";
 import type { Checkpoint, ContextFill, JobInfo, QueueItem, ReplyStatus } from "@/lib/types";
-import { endReply, isFileList, isToolLine, NEW_REPLY, readReplyLine, type StreamedReply } from "./streamedReply";
+import { endReply, finishedTool, isFileList, NEW_REPLY, readReplyLine, type StreamedReply } from "./streamedReply";
 import { readConversation, type OpenedConversation } from "./useConversations";
 import type { EffortValue } from "@/lib/effort";
 import { useLiveConnection } from "./useLiveConnection";
@@ -190,7 +190,7 @@ export function useChat({
         f.reply = next;
         showReply(next);
       }
-      if (isToolLine(line.tool) && (line.tool.state === "done" || line.tool.state === "error")) setToolsDone((n) => n + 1);
+      if (finishedTool(line)) setToolsDone((n) => n + 1);
       if (line.end === true) endJob(f);
     },
     [endJob, noteFailure, settleCompaction, showReply, dispatch, onStarted]

@@ -2,6 +2,7 @@
 
 /* As wide as a reply can be, lined up with the reply text */
 .thinking {
+  --agent-stroke: 1px;
   align-self: stretch;
   padding: 10px 34px 0 12px;
   color: var(--muted);
@@ -51,6 +52,111 @@
 
 /* A long label is cut off rather than wrapping the status line */
 .thinkingStatus { max-width: 100%; }
+
+/* Each delegated task branches off the current batch and opens independently,
+   its trace in areas of its own (Thinking.tsx), each scrolling on its own.
+   Between the trace's areas, set like the text in them. */
+.agentBatch {
+  margin-top: 6px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.agentBranch {
+  --bend: 11px;
+  position: relative;
+  /* Keeps the open trace's bottom margin inside, so the line to the next agent has no gap */
+  display: flow-root;
+  padding-left: 21px;
+}
+/* Where the timeline's line is (.part::after in Messages.module.css), for Thinking.tsx */
+.agentMeasure {
+  position: absolute;
+  top: 0;
+  left: calc(var(--dot-x) - 0.5px);
+  width: 1px;
+  height: 20px;
+  visibility: hidden;
+}
+/* Use a solid colour so the spine and elbow can overlap. */
+.agentBranch::before,
+.agentBranch::after,
+.agentToggle::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  background: color-mix(in srgb, var(--muted) 28%, var(--bg));
+  pointer-events: none;
+}
+/* Down to where the branch curves away, or past it to the next agent */
+.agentBranch::after {
+  top: 0;
+  width: var(--agent-stroke);
+  height: var(--bend);
+}
+.moreAgents::after { height: auto; bottom: 0; }
+/* Two rounded boxes leave a stroke the width of the spine. A CSS border
+   would round it again. Extend the cutout past the two open edges. */
+.agentBranch::before {
+  top: var(--bend);
+  width: 12px;
+  height: calc(5px + var(--agent-stroke));
+  border-bottom-left-radius: 5px;
+}
+.agentToggle::before {
+  top: calc(var(--bend) - 1px);
+  left: calc(4px + var(--agent-stroke));
+  width: 12px;
+  height: 6px;
+  border-bottom-left-radius: calc(5px - var(--agent-stroke));
+  background: var(--bg);
+}
+.agentToggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+  gap: 10px;
+  padding: 3px 8px;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.agentToggle:focus-visible { background: var(--row-hover); }
+@media (hover: hover) {
+  .agentToggle:hover { background: var(--row-hover); }
+}
+.agentToggle[aria-expanded="true"] .thinkingChevron { transform: rotate(90deg); }
+.agentName {
+  max-width: 50%;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 500;
+}
+.agentTrace {
+  margin: 0 0 4px 8px;
+  padding: 4px 0 4px 13px;
+}
+.agentTrace > .thinkingText:first-child { margin-top: 0; }
+.agentQuery {
+  margin-bottom: 8px;
+  padding: 6px 9px;
+  background: var(--field);
+  border-radius: 8px;
+  white-space: pre-wrap;
+}
+.agentAlert { color: var(--warning); }
+.agentReply { color: var(--text); }
+@media (pointer: coarse) {
+  .agentToggle { min-height: 40px; }
+  .agentBranch { --bend: 15px; }
+}
 
 /* In the messages' place while a conversation is being opened: only shows when that takes a moment */
 .opening { animation: openingAppear 0s linear 300ms both; }

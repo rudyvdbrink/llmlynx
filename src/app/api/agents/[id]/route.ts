@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prisma, isUniqueConstraintError } from "@/server/db/prisma";
 import { getCurrentUser } from "@/server/auth/session";
-import { AGENT_SELECT, agentNameError, DUPLICATE_NAME_MESSAGE, storedBaseModel } from "@/server/agents";
+import { AGENT_SELECT, agentNameError, DUPLICATE_NAME_MESSAGE, storedBaseModel, subagentSettings } from "@/server/agents";
 import { jsonError, readJsonObject } from "@/server/http";
 import { optionFamily, validateAgentSettings } from "@/lib/agentSettings";
 import { validateAgentSecrets, validateAgentTools, validateMaxToolCalls } from "@/lib/agentTools";
@@ -25,7 +25,7 @@ export async function GET(_req: Request, ctx: Ctx) {
   return NextResponse.json({ agent });
 }
 
-// PATCH /api/agents/:id -> update name/baseModel/systemPrompt/settings/tools/maxToolCalls/secrets/skills
+// PATCH /api/agents/:id -> update the supplied fields only
 export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const user = await getCurrentUser();
@@ -37,7 +37,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
   let provider = oldProvider;
 
   const body = await readJsonObject(req);
-  const data: Prisma.AgentUpdateInput = {};
+  const delegation = await subagentSettings(user.id, body, id);
+  if (delegation.error) return jsonError(delegation.error, 400);
+  const data: Prisma.AgentUpdateInput = { ...delegation.data };
 
   if (typeof body.name === "string") {
     const name = body.name.trim();

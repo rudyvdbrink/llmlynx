@@ -19,6 +19,7 @@ import type { ViewMessage } from "./view";
 /** What a chat's context is managed with: set up by the chat route, before the reply's stream starts. */
 export type ContextConfig = {
   conversationId: string;
+  subagentRunId?: string;
   tools: ToolDefinition[];
   security: SecuritySession | null;
   /** The model's context window in tokens; null when it is not known yet (see streamOllamaChat) or at all. */
@@ -89,6 +90,7 @@ export function openContext({
         send({ status: "compacting" });
         const made = await makeCheckpoint({
           conversationId,
+          subagentRunId: config.subagentRunId,
           view,
           budget,
           by: "auto",

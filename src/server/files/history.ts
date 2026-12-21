@@ -16,6 +16,7 @@ export type FileHistoryOptions = {
   vision: boolean; // the model can see images
   textBudget: number; // most characters of file text in one request
   readFile: boolean; // the model has read_file
+  reader?: string; // a saved subagent with read_file
   viewPages: boolean; // the model has view_pdf_pages
 };
 
@@ -118,6 +119,10 @@ export async function addFiles(
       let body: string;
       if (file.text === null) {
         body = `Could not be read: ${info?.error ?? "it was not converted"}`;
+      } else if (options.reader) {
+        body = `[Available on demand. Ask subagent ${JSON.stringify(options.reader)} to read this path.]`;
+      } else if (options.textBudget === 0 && options.readFile) {
+        body = "[Available on demand. Use read_file or ask a subagent to read this path.]";
       } else {
         const room = budget >= MIN_SHOWN ? budget : 0;
         const part = file.text.slice(0, room);

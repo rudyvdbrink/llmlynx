@@ -40,6 +40,21 @@ describe("what a request costs", () => {
 });
 
 describe("the cost the client is told while a reply streams", () => {
+  it("replaces a sibling's last estimate even if the total matches this meter's first estimate", async () => {
+    const sent: number[] = [];
+    const costs = { total: null, estimates: new Map<symbol, number>() };
+    const meter = () => createCostMeter({
+      provider: "openrouter", prices: { prompt: "1", completion: "1" }, stored: null,
+      costs, save: async () => {}, send: (usd) => sent.push(usd),
+    });
+    const first = meter(), second = meter();
+    first.startRequest("1234");
+    second.startRequest("12345678");
+    await second.endRequest({ cost: 1 });
+    await first.endRequest(undefined);
+    expect(sent).toEqual([1, 3, 2, 1]);
+  });
+
   it("adds an estimate of the request under way to what was paid, until its usage replaces it", async () => {
     vi.useFakeTimers();
     try {

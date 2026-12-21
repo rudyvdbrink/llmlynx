@@ -4,6 +4,9 @@
 
 import type { ToolStep, TraceItem } from "./types";
 
+/** Providers may reuse call ids in independent runs. Keep their wire ids unchanged. */
+export const toolStepId = (id: string, runId?: string | null) => runId ? `${runId}:${id}` : id;
+
 /**
  * Adds reasoning or text to the end of the trace: to the item of that kind it
  * ends with, or as a new item. A new item does not start with white space, so

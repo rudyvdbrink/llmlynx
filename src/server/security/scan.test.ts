@@ -1,5 +1,5 @@
 // Tests of the scanners as the checks use them: the verdict cache, the
-// timeout, and what is logged.
+// wait for the guard, the timeouts, and what is logged.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakes, INJECTION, SIGNATURE, UNSCANNABLE, VIRUS } from "@/test/fakes";
@@ -9,10 +9,13 @@ import { resetScanners, scanInjection, scanVirus } from "./scan";
 
 vi.mock("@/server/tools/mcp", () => import("@/test/fakes"));
 vi.mock("@/server/security/clamd", () => import("@/test/fakes"));
+// A guard that stopped answering is given up on sooner than in the app
+vi.mock("./limits", async (original) => ({ ...(await original<typeof import("./limits")>()), GUARD_ANSWER_TIMEOUT_MS: 100 }));
 
 let events: SecurityEventInput[];
-const options = (more: { timeoutMs?: number; signal?: AbortSignal } = {}) => ({
+const options = (more: { timeoutMs?: number; budgetMs?: number; signal?: AbortSignal } = {}) => ({
   timeoutMs: 1000,
+  budgetMs: 1000,
   signal: new AbortController().signal,
   audit: { add: (event: SecurityEventInput) => void events.push(event), flush: async () => {} },
   tool: "web_read",
@@ -91,10 +94,34 @@ describe("scanInjection", () => {
     expect(await scanInjection("the page", options())).toEqual({ status: "clean", score: 0.02 });
   });
 
-  it("gives up on a guard that does not answer in time, without effect on the next scan", async () => {
+  it("waits for a busy guard past the text's budget: only the guard's own work on it has a limit", async () => {
+    let answer = () => {};
+    fakes.guardGate = new Promise((resolve) => (answer = resolve));
+    const scan = scanInjection("a page behind others", options({ budgetMs: 10 }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    answer();
+    expect(await scan).toEqual({ status: "clean", score: 0.02 });
+    // The guard is told the budget, in seconds
+    expect(fakes.guardBudgets).toEqual([0.01]);
+  });
+
+  it("asks the guard once for identical text scanned at the same time", async () => {
+    let answer = () => {};
+    fakes.guardGate = new Promise((resolve) => (answer = resolve));
+    const scans = [scanInjection("the same page", options()), scanInjection("the same page", options())];
+    answer();
+    expect(await Promise.all(scans)).toEqual([
+      { status: "clean", score: 0.02 },
+      { status: "clean", score: 0.02 },
+    ]);
+    expect(fakes.guardTexts).toEqual(["the same page"]);
+    expect(events.map((event) => event.reason)).toEqual(["clean", "clean"]);
+  });
+
+  it("gives up on a guard that stopped answering, without effect on the next scan", async () => {
     fakes.guard = "silent";
     const started = Date.now();
-    expect(await scanInjection("a slow page", options({ timeoutMs: 60 }))).toEqual({ status: "unchecked", tooLong: true });
+    expect(await scanInjection("a slow page", options())).toEqual({ status: "unchecked" });
     expect(Date.now() - started).toBeLessThan(1500);
     fakes.guard = "up";
     expect(await scanInjection("the next page", options())).toEqual({ status: "clean", score: 0.02 });
@@ -108,15 +135,18 @@ describe("scanInjection", () => {
     expect(await scanInjection("the next page", options())).toEqual({ status: "clean", score: 0.02 });
   });
 
-  it("stops when the chat is stopped", async () => {
-    fakes.guard = "silent";
+  it("stops waiting when the chat is stopped, and still remembers the guard's verdict", async () => {
+    let answer = () => {};
+    fakes.guardGate = new Promise((resolve) => (answer = resolve));
     const chat = new AbortController();
-    const scan = scanInjection("a page", options({ signal: chat.signal, timeoutMs: 5000 }));
+    const scan = scanInjection("a page", options({ signal: chat.signal }));
     chat.abort(new Error("stopped"));
-    await expect(scan).rejects.toThrow();
-    // Stopping is not a failure of the guard
-    fakes.guard = "up";
-    expect(await scanInjection("the next page", options())).toEqual({ status: "clean", score: 0.02 });
+    await expect(scan).rejects.toThrow("stopped");
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // Stopping is not a failure of the guard, and the guard's work is not lost
+    expect(await scanInjection("a page", options())).toEqual({ status: "clean", score: 0.02 });
+    expect(fakes.guardTexts).toEqual(["a page"]);
   });
 
   it("does nothing without text", async () => {

@@ -39,7 +39,7 @@ const nameKey = (name: string) => name.toLowerCase();
 /** What read_file showed the model so far in the conversation, oldest first. */
 export async function readFacts(conversationId: string): Promise<ReadFact[]> {
   const rows = await prisma.message.findMany({
-    where: { conversationId, role: "tool", toolName: "read_file" },
+    where: { conversationId, subagentRunId: null, role: "tool", toolName: "read_file" },
     orderBy: { position: "asc" },
     select: { metadata: true },
   });
@@ -112,7 +112,7 @@ export function filesList(files: FileMetadata[], repos: string[] = [], search = 
 /** The task notes the model keeps: those of its newest update_notes call, or null. */
 export async function taskNotes(conversationId: string): Promise<string | null> {
   const rows = await prisma.message.findMany({
-    where: { conversationId, role: "assistant", toolCalls: { not: Prisma.AnyNull } },
+    where: { conversationId, subagentRunId: null, role: "assistant", toolCalls: { not: Prisma.AnyNull } },
     orderBy: { position: "desc" },
     take: NOTES_LOOKBACK,
     select: { toolCalls: true },

@@ -63,6 +63,8 @@ export const fakes = {
   clamd: "up" as State,
   files: "up" as State,
   guardTexts: [] as string[], // every text the guard was asked to score
+  guardBudgets: [] as unknown[], // the max_seconds of every text the guard was asked to score
+  guardGate: null as Promise<void> | null, // the guard answers once this resolves
   clamdScans: [] as string[], // everything clamd was asked to scan, as text
   conversions: [] as string[], // the names of the files that were converted
   conversionsStopped: 0, // conversions that were aborted before they were done
@@ -89,6 +91,8 @@ export const fakes = {
       clamd: "up",
       files: "up",
       guardTexts: [],
+      guardBudgets: [],
+      guardGate: null,
       clamdScans: [],
       conversions: [],
       conversionsStopped: 0,
@@ -150,6 +154,8 @@ export async function callMcpTool(
   if (name === "guard_scan_text") {
     const text = String(args.text);
     fakes.guardTexts.push(text);
+    fakes.guardBudgets.push(args.max_seconds);
+    if (fakes.guardGate) await Promise.race([fakes.guardGate, untilAborted(signal)]);
     if (fakes.guard === "down") throw new Error("connect ECONNREFUSED");
     if (fakes.guard === "silent") return untilAborted(signal);
     if (fakes.guard === "refuses") return output("The text is too long to scan in time.", { isError: true });

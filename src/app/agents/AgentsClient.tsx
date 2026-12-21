@@ -27,7 +27,7 @@ import CheckRow from "./CheckRow";
 import Collapsible from "./Collapsible";
 import OptionsPanel from "./OptionsPanel";
 import SkillChips from "./SkillChips";
-import AgentToolPanel from "./AgentToolPanel";
+import AgentToolPanel, { SubagentPanel } from "./AgentToolPanel";
 import { useAgentEditor } from "./useAgentEditor";
 
 export default function AgentsClient({
@@ -48,7 +48,7 @@ export default function AgentsClient({
     saving, saved, error, onSave, onDelete,
     provider, providerLabel, providerItems, changeProvider, baseModel, pickerItems, onPickBaseModel,
     modelsLoading, modelsError, modelNotice, hasModels, hasAgents,
-    shownInfo, infoLoading, opts, setOpt, resetOptions, toolAvailability, toolPanel,
+    shownInfo, infoLoading, opts, setOpt, resetOptions, toolAvailability, toolPanel, subagentPanel,
     skillList, skillIds, setSkillIds, secretList, secretIds, setSecretIds,
   } = useAgentEditor(initialAgentId, (id) => {
     if (sidebar.model === toSelection("agent", id)) sidebar.onChangeModel(DEFAULT_SELECTION);
@@ -157,6 +157,8 @@ export default function AgentsClient({
         </section>
 
         <AgentToolPanel {...toolPanel} />
+
+        <SubagentPanel {...subagentPanel} />
 
         <Collapsible title="Skills" icon={<SkillsIcon />}>
           <div className={styles.collapsibleStack}>

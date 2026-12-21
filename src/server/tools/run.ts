@@ -56,7 +56,9 @@ async function callTool(
   if (def.run) {
     if (!checkRateLimit("tools", ctx.userId).allowed) return unanswered(LIMITED);
     try {
-      return { result: fitted(await def.run(args, ctx), ctx), answered: true };
+      const result = await def.run(args, ctx);
+      // The final answer is the entire handoff. Normal context reduction still applies before the next request.
+      return { result: def.name === "call_subagent" ? redacted(result, ctx) : fitted(result, ctx), answered: true };
     } catch (err) {
       if (ctx.signal.aborted) throw err;
       console.error(`Tool ${def.name} failed: ${(err as Error)?.message || err}`);

@@ -85,6 +85,9 @@ function textLength(value: unknown): number {
   return Object.entries(value).reduce((n, [key, item]) => n + (SKIPPED_KEYS.has(key) ? 0 : textLength(item)), 0);
 }
 
+/** All providers in one job share the paid total and one estimate per active request. */
+export type JobCosts = { total: number | null; estimates: Map<symbol, number>; lastSent?: number };
+
 /** What the requests of a reply cost as they stream, see createCostMeter. */
 export type CostMeter = {
   /** A request is sent: until its usage is known, its text counts as an estimate of its input. */
@@ -106,34 +109,37 @@ export function createCostMeter({
   provider,
   prices,
   stored,
+  costs = { total: stored, estimates: new Map<symbol, number>() },
   save,
   send,
 }: {
   provider: KeyProviderId;
   prices: TokenPrices | null;
   stored: number | null;
+  costs?: JobCosts;
   save: (usd: number) => Promise<void>;
   send: (usd: number) => void;
 }): CostMeter {
   // OpenRouter's router (openrouter/auto) has no prices of its own: they are negative
   const estimating = prices && Number(prices.prompt) >= 0 && Number(prices.completion) >= 0 ? prices : null;
-  let total = stored ?? 0;
-  let known = stored !== null;
+  const meter = Symbol();
   let inputChars = 0;
   let outputChars = 0;
-  let sent: number | null = null;
   let sentAt = 0;
 
   function update(now: boolean) {
-    if (!estimating && !known) return;
+    if (!estimating && costs.total === null) return;
     if (!now && Date.now() - sentAt < SEND_INTERVAL_MS) return;
     const estimate = estimating
       ? tokenCost(estimating, inputChars / CHARS_PER_TOKEN, 0, outputChars / CHARS_PER_TOKEN)
       : 0;
-    if (total + estimate === sent) return;
-    sent = total + estimate;
+    if (estimate) costs.estimates.set(meter, estimate);
+    else costs.estimates.delete(meter);
+    const total = [...costs.estimates.values()].reduce((sum, value) => sum + value, costs.total ?? 0);
+    if (total === costs.lastSent) return;
+    costs.lastSent = total;
     sentAt = Date.now();
-    send(sent);
+    send(total);
   }
 
   return {
@@ -151,8 +157,8 @@ export function createCostMeter({
       outputChars = 0;
       const usd = requestCost(provider, usage, prices);
       if (usd !== null) {
-        total += usd;
-        known = true;
+        costs.total = (costs.total ?? 0) + usd;
+        costs.estimates.delete(meter);
         await save(usd);
       }
       update(true);

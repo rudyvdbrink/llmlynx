@@ -22,7 +22,7 @@ import { contentHash, createAuditLog, type AuditLog } from "./audit";
 import { contextFromSteps, type SecurityContext } from "./context";
 import { formatOf, guardText } from "./extract";
 import { falsePositiveLabel } from "./labels";
-import { FILE_GUARD_TIMEOUT_MS, TOOL_SCAN_TIMEOUT_MS, UPLOAD_VIRUS_TIMEOUT_MS } from "./limits";
+import { FILE_GUARD_BUDGET_MS, TOOL_GUARD_BUDGET_MS, TOOL_SCAN_TIMEOUT_MS, UPLOAD_VIRUS_TIMEOUT_MS } from "./limits";
 import { openPause } from "./pause";
 import { scanInjection, scanVirus, type InjectionScan, type VirusScan } from "./scan";
 import { hostOf } from "./urls";
@@ -155,7 +155,8 @@ export function flaggedResult(
 /**
  * The checks after a tool call. The result of a tool whose output comes from
  * the internet or from code is scanned for a prompt injection and for
- * malware, in parallel; the model gets it only when both pass (see
+ * malware, in parallel (the injection scan waits its turn at the guard, however
+ * busy it is); the model gets it only when both pass (see
  * `flaggedResult` otherwise), or when the user marks what the first flagged
  * fine. What a run did to the sandbox stays, also when its output is withheld.
  * Throws only when `signal` aborts.
@@ -173,13 +174,14 @@ export async function checkAfterCall(
 
   const text = result.text.replace(TAG_CHARACTERS, "");
   const host = hostOf(args.url);
-  const scan = { timeoutMs: TOOL_SCAN_TIMEOUT_MS, signal, audit, tool: def.name, host };
+  const about = { signal, audit, tool: def.name, host };
+  const virusScan = { ...about, timeoutMs: TOOL_SCAN_TIMEOUT_MS };
   // A part that is not in the text as it was marked is scanned again with the rest
   const unjudged = (result.fine ?? []).reduce((rest, part) => rest.replace(part, () => ""), text);
   const [injection, ...viruses] = await Promise.all([
-    scanInjection(unjudged, scan),
-    scanVirus(Buffer.from(text), scan),
-    ...result.images.map((image) => scanVirus(Buffer.from(image.data, "base64"), scan)),
+    scanInjection(unjudged, { ...about, budgetMs: TOOL_GUARD_BUDGET_MS }),
+    scanVirus(Buffer.from(text), virusScan),
+    ...result.images.map((image) => scanVirus(Buffer.from(image.data, "base64"), virusScan)),
   ]);
   const source = host ?? SOURCES[def.name] ?? def.name.replace(/_/g, " ");
   // What a run of code did to the sandbox happened, whatever it printed: it ran, only its output is withheld
@@ -258,7 +260,7 @@ export async function checkFileRead({
     return known.flagged ? flagged(known.score, known.chunk) : { text: clean };
   }
 
-  const scan = await scanInjection(guardText(clean, formatOf(file.name)), { timeoutMs: TOOL_SCAN_TIMEOUT_MS, signal, audit: session.audit, tool });
+  const scan = await scanInjection(guardText(clean, formatOf(file.name)), { budgetMs: TOOL_GUARD_BUDGET_MS, signal, audit: session.audit, tool });
   if (scan.status === "unchecked") return { blocked: flaggedResult("unchecked", file.name, scan) };
   if (scan.status === "flagged") {
     await rememberScan(file.id, hash, { flagged: true, score: scan.score, ...(scan.chunk ? { chunk: scan.chunk } : {}) });
@@ -418,7 +420,7 @@ export async function checkFile({
   if (user || !text) return { outcome: "clean", text, info };
 
   const shown = preview === undefined ? text : text.slice(0, preview);
-  const injection = await scanInjection(guardText(shown, formatOf(name, text)), { timeoutMs: FILE_GUARD_TIMEOUT_MS, signal, audit, tool, host });
+  const injection = await scanInjection(guardText(shown, formatOf(name, text)), { budgetMs: FILE_GUARD_BUDGET_MS, signal, audit, tool, host });
   if (injection.status === "flagged") {
     return { outcome: "injection", action: "pause", score: injection.score, chunk: injection.chunk, text, info };
   }
