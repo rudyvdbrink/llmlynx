@@ -65,7 +65,7 @@ export function SubagentPanel({
               label={name}
               icon={<RobotIcon />}
               detail={detail}
-              help={`${help} Only the task is sent. The sandbox is shared.`}
+              help={`${help} Only the task is sent. The sandbox is shared. It cannot call subagents itself.`}
               checked={subagents.includes(id)}
               onChange={(on) => setSubagents((ids) => on ? [...ids, id] : ids.filter((v) => v !== id))}
               disabled={saving}
@@ -74,8 +74,8 @@ export function SubagentPanel({
           ))}
         </div>
         <CallLimit
-          id="max-subagents" label="Max subagents per reply"
-          help="Each call counts toward the tool limit. Nested calls also count toward this reply’s subagent limit."
+          id="max-subagents" label="Max subagents at once"
+          help="Further subagents wait their turn. Each call counts toward the tool limit."
           min={1} max={MAX_SUBAGENTS_LIMIT} value={maxSubagents} onChange={setMaxSubagents}
           saving={saving} off={!choices.some(({ id }) => subagents.includes(id))}
         />

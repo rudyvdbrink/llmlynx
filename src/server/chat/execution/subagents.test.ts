@@ -16,7 +16,7 @@ import { DISPLAY_MESSAGE_SELECT, toDisplayMessages } from "../presentation/displ
 import type { OllamaMessage } from "../providers/ollama";
 import { isRunning, watchJob } from "../runtime/jobs";
 import { sendMessage, stopConversation } from "../runtime/send";
-import { parallelSubagents, watchWrites } from "./subagents";
+import { parallelSubagents, runQueue, watchWrites } from "./subagents";
 
 const external = vi.hoisted(() => ({ active: 0, peak: 0 }));
 vi.mock("@/server/tools/mcp", () => import("@/test/fakes"));
@@ -129,10 +129,12 @@ it("isolates delegated file reads, reasoning, tool output and intermediate text 
   expect(analyst[1].messages.at(-1)?.content).toContain("long raw document");
   expect(requests[1].model).toBe("analyst");
   const custom = requests.find((r) => r.messages[1].content === "Review independently")!;
-  expect(custom.messages).toEqual([requests[0].messages[0], { role: "user", content: "Review independently" }]);
+  expect(custom.messages).toEqual([
+    { role: "system", content: expect.stringContaining("Lead role") }, { role: "user", content: "Review independently" },
+  ]);
   expect(custom.messages[0].content).toContain("PARENT");
   expect(custom.options.temperature).toBe(0.7);
-  expect(custom.tools).toEqual(requests[0].tools);
+  expect(custom.tools).toEqual(requests[0].tools!.filter((tool) => tool.function.name !== "call_subagent"));
   const final = requests.at(-1)!.messages;
   expect(final.filter((m) => m.role === "tool").map((m) => m.content)).toEqual(["short summary", "second opinion"]);
   const privateDetails = /long raw document|child reasoning|intermediate|private-child-value/;
@@ -255,44 +257,87 @@ it("returns the complete final answer even past the general tool clipping thresh
   expect(requests[2].messages.at(-1)?.content === text).toBe(true);
 });
 
-it("releases a sequential provider for nested work and returns each answer only to its caller", async () => {
-  const { finish, requests } = await scenario((body, i) => {
-    if (!i) return { tool_calls: [delegate("custom", "Review")] };
-    if (body.model === "analyst") return { content: "Detailed result" };
-    if (body.messages[1].content === "Review") return body.messages.length === 2
-      ? { tool_calls: [delegate("Analyst", "Check sources")] }
-      : { content: "Brief review" };
-    return { content: "Parent answer" };
-  });
-  const { live, shown } = await finish();
-  expect(requests[2].messages.map((m) => m.content)).toEqual([expect.stringContaining("Specialist role"), "Check sources"]);
-  expect(requests[3].messages.at(-1)?.content).toBe("Detailed result");
-  expect(requests[4].messages.at(-1)?.content).toBe("Brief review");
-  expect(JSON.stringify(requests[4])).not.toMatch(/Detailed result|Check sources/);
-  for (const trace of [live.trace, shown.at(-1)!.trace!]) {
-    expect(trace[0]).toMatchObject({ step: { state: "done", subagent: { trace: [
-      { step: { state: "done", subagent: { query: "Check sources", trace: [{ text: "Detailed result" }] } } },
-      { text: "Brief review" },
-    ] } } });
-  }
-});
-
-it("checks ownership, the allowlist and the reply-wide limit, including nested calls", async () => {
-  const { parent, child, userId, finish, requests } = await scenario((body, i) => {
-    if (!i) return { tool_calls: [delegate("Unknown", "no"), delegate("custom", "nested")] };
-    if (body.messages.length === 2) return { tool_calls: [delegate("custom", "overflow")] };
-    return { content: "done" };
-  }, 1);
+it("checks ownership and the allowlist", async () => {
+  const { parent, child, userId, finish, requests } = await scenario((_, i) => !i
+    ? { tool_calls: [delegate("Unknown", "no")] } : { content: "done" });
   const foreign = await prisma.agent.create({ data: { userId: await newUser(), name: "Foreign", baseModel: "ollama:test", settings: {} } });
   expect(await subagentSettings(userId, { subagents: [foreign.id, child.id, parent.id, "custom", child.id] }, parent.id))
     .toEqual({ data: { subagents: [child.id, "custom"] } });
   expect(await subagentSettings(userId, { maxSubagents: 1.5 })).toHaveProperty("error");
   const { live } = await finish();
   expect(live.error).toBeUndefined();
-  expect(requests).toHaveLength(4);
-  expect(requests[2].messages.at(-1)?.content).toMatch(/limit reached/);
-  expect(requests[3].messages.at(-2)?.content).toMatch(/enabled subagent/);
-  expect(JSON.stringify(requests[3])).not.toContain("overflow");
+  expect(requests).toHaveLength(2);
+  expect(requests[1].messages.at(-1)?.content).toMatch(/enabled subagent/);
+});
+
+it("gives no subagent the means to call subagents, whatever its own settings", async () => {
+  const { parent, child, finish, requests, rows } = await scenario((body, i) => {
+    if (!i) return { tool_calls: [delegate("custom", "copy"), delegate("Analyst", "saved")] };
+    if (body.messages[1].content.startsWith("Parent only")) return { content: "Parent answer" };
+    return body.messages.length === 2 ? { tool_calls: [delegate("custom", "deeper")] } : { content: "done alone" };
+  }).then((made) => ({ ...made, rows: () => prisma.message.findMany({ where: { conversationId: made.conversationId } }) }));
+  await prisma.agent.update({ where: { id: child.id }, data: { subagents: [parent.id, "custom"] } });
+  const { live } = await finish();
+  expect(live.error).toBeUndefined();
+  const offered = (body: Body) => (body.tools ?? []).map((tool) => tool.function.name);
+  expect(offered(requests[0])).toContain("call_subagent");
+  const delegated = requests.filter((r) => !r.messages[1].content.startsWith("Parent only"));
+  // Two requests each: the call the model makes up runs nothing
+  expect(delegated).toHaveLength(4);
+  for (const request of delegated) {
+    expect(offered(request)).not.toContain("call_subagent");
+    expect(request.messages[0].content).not.toContain("call_subagent");
+  }
+  for (const request of [delegated[1], delegated[3]]) expect(request.messages.at(-1)?.content).toMatch(/no tool named call_subagent/);
+  expect(JSON.stringify(requests.map((r) => r.messages[1]))).not.toContain("deeper");
+  expect(new Set((await rows()).flatMap((r) => r.subagentRunId ?? [])).size).toBe(2);
+});
+
+it("runs more subagents than the limit, with no more than the limit at work", async () => {
+  vi.stubEnv("OLLAMA_PARALLEL_SUBAGENTS", "true");
+  let active = 0, peak = 0;
+  const { finish, requests } = await scenario(async (body, i) => {
+    if (!i) return { tool_calls: ["a", "b", "c", "d", "e"].map((query) => delegate("custom", query)) };
+    const task = body.messages[1].content;
+    if (task.startsWith("Parent only")) {
+      return !body.messages.some((m) => m.content.startsWith("later")) ? { tool_calls: [delegate("custom", "later")] } : { content: "done" };
+    }
+    peak = Math.max(++active, peak);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    active--;
+    return { content: `${task} done` };
+  }, 2);
+  const { live } = await finish();
+  expect(live.error).toBeUndefined();
+  expect(peak).toBe(2);
+  expect(requests.at(-1)!.messages.filter((m) => m.role === "tool").map((m) => m.content.split("\n")[0]))
+    .toEqual(["a done", "b done", "c done", "d done", "e done", "later done"]);
+});
+
+it("starts a waiting run once all its limits have room", async () => {
+  const enter = runQueue();
+  const agent = { free: 2 }, lane = { free: 1 };
+  const started: string[] = [];
+  const leave: Record<string, () => void> = {};
+  const run = (name: string, limits: { free: number }[]) =>
+    void enter(limits).then((done) => { started.push(name); leave[name] = done; });
+  const settled = () => new Promise((resolve) => setTimeout(resolve));
+  run("first", [agent, lane]);
+  run("second", [agent, lane]);
+  // The run waiting for the provider holds no place of the agent's
+  run("other", [agent]);
+  run("last", [agent]);
+  await settled();
+  expect(started).toEqual(["first", "other"]);
+  leave.other();
+  await settled();
+  expect(started).toEqual(["first", "other", "last"]);
+  leave.first();
+  await settled();
+  expect(started).toEqual(["first", "other", "last", "second"]);
+  leave.second();
+  leave.last();
+  expect([agent, lane]).toEqual([{ free: 2 }, { free: 1 }]);
 });
 
 it.each([false, true])("schedules Ollama by provider (parallel=%s) and keeps result order", async (parallel) => {
