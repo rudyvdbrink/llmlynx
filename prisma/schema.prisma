@@ -353,7 +353,7 @@ model Agent {
   maxToolCalls Int      @default(7)
   // Allowed agent ids and optionally "custom" for a fresh copy of this agent.
   subagents    Json?
-  // Most subagents that work at the same time in a reply, nested ones included; more wait their turn
+  // Most subagents that work at the same time in a reply; more wait their turn
   maxSubagents Int      @default(3)
   // Ids of the user's secrets (UserSecret) the agent may fill into web pages with load_secret.
   // null or []: none, the default

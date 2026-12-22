@@ -296,7 +296,7 @@ export async function runToolLoop<Turn extends ModelTurn>({
           ? // The results of one round share the room that is kept for them
             await runTool(def, call.arguments, {
               ...toolContext!, textBudget: context?.resultChars() ?? toolContext!.textBudget, signal,
-              delegate: subagent && scope && sendEvent ? (args) => scope.delegate(subagent.runId, args, signal, sendEvent) : undefined,
+              delegate: subagent && scope?.delegate && sendEvent ? (args) => scope.delegate!(subagent.runId, args, signal, sendEvent) : undefined,
             })
           : { text: `Error: there is no tool named ${call.name}.`, images: [], files: [], error: true };
     let { result, message, stepId } = await settle(first, { def, call, refused, sent, approval, previous });
@@ -576,16 +576,14 @@ export async function runToolLoop<Turn extends ModelTurn>({
 
     // Only adjacent delegations can overlap. An ordinary call is a barrier in both directions.
     for (let i = 0; i < calls.length;) {
-      if (!calls[i].subagent || !scope) {
+      if (!calls[i].subagent) {
         if (!(await execute(calls[i++]))) return;
         continue;
       }
-      scope.release();
       const tasks: Promise<boolean>[] = [];
       while (calls[i]?.subagent) tasks.push(execute(calls[i++], tasks.at(-1)));
       const completed = await Promise.all(tasks);
       if (isCancelled() || !completed.every(Boolean)) return;
-      await scope.acquire();
     }
     if (isCancelled()) return;
     if (afterTools) {

@@ -19,11 +19,9 @@ type Send = (event: object) => void;
 export type AgentScope = {
   costs: JobCosts;
   usedBrowser: boolean;
-  delegate(runId: string, args: Args, signal: AbortSignal, send: Send): Promise<ToolResult>;
-  // A caller waiting for its subagents gives up its place, so that they can run.
-  release(): void;
-  acquire(): Promise<void>;
-  drain(): Promise<void>;
+  // Only the reply's own agent has these: a subagent cannot call subagents.
+  delegate?(runId: string, args: Args, signal: AbortSignal, send: Send): Promise<ToolResult>;
+  drain?(): Promise<void>;
   checkWrites(result: ToolResult): ToolResult;
   saved(result: ToolResult): void;
 };
@@ -37,15 +35,12 @@ export function parallelSubagents(provider: ProviderId): boolean {
   return provider !== "ollama";
 }
 
-// Without a limit on the number of runs, this ends an agent that keeps calling copies of itself.
-const MAX_DEPTH = 3;
-
 type Limit = { free: number };
 
 /**
  * Runs wait here until every limit they count toward has a place free, first
  * come first served. A run takes all its places at once: it never holds one
- * while it waits for another, so runs cannot block each other for good.
+ * while it waits for another. Gives the function that frees them again.
  */
 export function runQueue() {
   const waiting: { limits: Limit[]; start: () => void }[] = [];
@@ -59,37 +54,14 @@ export function runQueue() {
     }
   }
 
-  return function slotFor(limits: Limit[]) {
-    let leave: (() => void) | undefined;
-    return {
-      acquire() {
-        return new Promise<void>((resolve) => {
-          const run = {
-            limits,
-            start() {
-              leave = () => {
-                for (const limit of limits) limit.free++;
-                startNext();
-              };
-              resolve();
-            },
-          };
-          // Stopped before its turn: it has no places to give back
-          leave = () => {
-            waiting.splice(waiting.indexOf(run), 1);
-            resolve();
-          };
-          waiting.push(run);
-          startNext();
-        });
-      },
-      release() {
-        const left = leave;
-        leave = undefined;
-        left?.();
-      },
+  return (limits: Limit[]) => new Promise<() => void>((resolve) => {
+    const leave = () => {
+      for (const limit of limits) limit.free++;
+      startNext();
     };
-  };
+    waiting.push({ limits, start: () => resolve(leave) });
+    startNext();
+  });
 }
 
 const paths = (result: ToolResult) => [...result.files.map((file) => file.name), ...(result.deletions ?? [])];
@@ -127,12 +99,12 @@ export async function streamChat(
   userId: string, conversationId: string, root: ChatSetup, reply: AssistantReply, view: ViewMessage[],
   security: SecuritySession | null, afterTools: StreamRequest["afterTools"]
 ) {
-  const slotFor = runQueue();
+  const enter = runQueue();
   const lanes = new Map<ProviderId, Limit>();
   const versions = new Map<string, number>();
   const costs: JobCosts = { total: root.subagents.size ? await reply.readCost() : null, estimates: new Map() };
 
-  /** The limit of a provider that runs one subagent at a time, whatever the agents allow. */
+  /** The limit of a provider that runs one subagent at a time, whatever the agent allows. */
   function laneOf(provider: ProviderId): Limit[] {
     if (parallelSubagents(provider)) return [];
     const lane = lanes.get(provider) ?? { free: 1 };
@@ -153,84 +125,81 @@ export async function streamChat(
       : streamOpenAIChat({ ...request, provider: kind, params: setup.apiParams, useResponses: setup.useResponses }, setup.apiConfig!, writer);
   }
 
-  // A nested run counts toward the limit of every agent above it
-  function scopeFor(parent: ChatSetup, ancestors: Limit[], slot = slotFor([]), writes = watchWrites(versions)): AgentScope {
-    const limits = [...ancestors, { free: parent.target.agent!.maxSubagents }];
-    const pending = new Set<Promise<ToolResult>>();
+  const limit: Limit = { free: root.target.agent?.maxSubagents ?? 0 };
+  const pending = new Set<Promise<ToolResult>>();
 
-    async function run(runId: string, args: Args, signal: AbortSignal, send: Send): Promise<ToolResult> {
-      const choice = typeof args.agent === "string" && parent.subagents.get(args.agent);
-      if (!choice) return failure("Choose an enabled subagent from the agent list.");
-      if (typeof args.query !== "string" || !args.query.trim()) return failure("Give the subagent a query.");
-      if (limits.length > MAX_DEPTH) return failure(`Subagents can be nested ${MAX_DEPTH} deep at most. Continue without delegating.`);
-      const snapshot = watchWrites(versions);
-      const { id, provider } = choice;
-      const childSlot = slotFor([...limits, ...laneOf(provider)]);
-      // Before looking up the saved agent. A custom copy has no lookup and could otherwise jump the queue.
-      await childSlot.acquire();
+  async function run(runId: string, args: Args, signal: AbortSignal, send: Send): Promise<ToolResult> {
+    const choice = typeof args.agent === "string" && root.subagents.get(args.agent);
+    if (!choice) return failure("Choose an enabled subagent from the agent list.");
+    if (typeof args.query !== "string" || !args.query.trim()) return failure("Give the subagent a query.");
+    const snapshot = watchWrites(versions);
+    const { id, provider } = choice;
+    // Before looking up the saved agent. A custom copy has no lookup and could otherwise jump the queue.
+    const leave = await enter([limit, ...laneOf(provider)]);
+    try {
+      signal.throwIfAborted();
+      const custom = id === CUSTOM_SUBAGENT;
+      const own = custom ? root.target : await resolveTarget(userId, null, id);
+      if (!own?.agent || own.kind !== provider) return failure("This subagent changed or is no longer available.");
+      const target = { ...own, agent: { ...own.agent, subagents: null } };
+      // A copy also keeps what the user set for this chat
+      const child = await chatSetup(userId, target, custom ? { set: root.effort?.value, maxToolCalls: root.maxToolCalls } : {});
+      if ("error" in child) return failure(child.error);
+      signal.throwIfAborted();
+      const scope: AgentScope = { costs, usedBrowser: false, ...snapshot };
+      const { redactor } = child.secrets;
+      const messages = redactView([
+        ...(child.systemPrompt !== null ? [{ role: "system" as const, content: child.systemPrompt }] : []),
+        { role: "user", content: args.query },
+      ], redactor);
+      const writer = createAssistantReply({
+        userId, conversationId, subagentRunId: runId, modelKey: root.target.modelKey,
+        model: toSelection(target.kind, target.model), setup: child.stored, redactor,
+        drafts: true, showsImages: hasFileTools(child.tools),
+      });
+      let answer = "";
+      let error = "";
+      const stream = start(child, writer, messages, scope, runId, (final) => { answer = final; });
+      const output = streamOutput(redactor, ({ line }) => {
+        if (typeof line.error === "string") error = line.error;
+        if (line.cost !== undefined || line.files) send(line);
+        else if (!line.context && !line.images) send({ subagent: { runId, line } });
+      });
+      const reader = stream.getReader();
+      let stopping: Promise<void> | undefined;
+      const stop = () => { stopping = reader.cancel().catch(() => {}); };
+      signal.addEventListener("abort", stop, { once: true });
       try {
-        signal.throwIfAborted();
-        const target = id === CUSTOM_SUBAGENT ? parent.target : await resolveTarget(userId, null, id);
-        if (!target?.agent || target.kind !== provider) return failure("This subagent changed or is no longer available.");
-        const child = id === CUSTOM_SUBAGENT ? parent : await chatSetup(userId, target);
-        if ("error" in child) return failure(child.error);
-        signal.throwIfAborted();
-        const scope = scopeFor(child, limits, childSlot, snapshot);
-        const { redactor } = child.secrets;
-        const messages = redactView([
-          ...(child.systemPrompt !== null ? [{ role: "system" as const, content: child.systemPrompt }] : []),
-          { role: "user", content: args.query },
-        ], redactor);
-        const writer = createAssistantReply({
-          userId, conversationId, subagentRunId: runId, modelKey: root.target.modelKey,
-          model: toSelection(target.kind, target.model), setup: child.stored, redactor,
-          drafts: true, showsImages: hasFileTools(child.tools),
-        });
-        let answer = "";
-        let error = "";
-        const stream = start(child, writer, messages, scope, runId, (final) => { answer = final; });
-        const output = streamOutput(redactor, ({ line }) => {
-          if (typeof line.error === "string") error = line.error;
-          if (line.cost !== undefined || line.files) send(line);
-          else if (!line.context && !line.images) send({ subagent: { runId, line } });
-        });
-        const reader = stream.getReader();
-        let stopping: Promise<void> | undefined;
-        const stop = () => { stopping = reader.cancel().catch(() => {}); };
-        signal.addEventListener("abort", stop, { once: true });
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            output.push(value);
-          }
-          output.finish();
-        } finally {
-          signal.removeEventListener("abort", stop);
-          await stopping;
-          if (scope.usedBrowser) await endChatSession(userId, runId);
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          output.push(value);
         }
-        signal.throwIfAborted();
-        // A provider error may quote its request, which belongs only to the child.
-        if (error || !answer.trim()) return { ...failure("The subagent did not answer."), diagnostic: error };
-        return { text: redactor.text(answer), error: false, images: [], files: [] };
+        output.finish();
       } finally {
-        childSlot.release();
+        signal.removeEventListener("abort", stop);
+        await stopping;
+        if (scope.usedBrowser) await endChatSession(userId, runId);
       }
+      signal.throwIfAborted();
+      // A provider error may quote its request, which belongs only to the child.
+      if (error || !answer.trim()) return { ...failure("The subagent did not answer."), diagnostic: error };
+      return { text: redactor.text(answer), error: false, images: [], files: [] };
+    } finally {
+      leave();
     }
-
-    return {
-      costs, usedBrowser: false, ...slot, ...writes,
-      delegate(...args) {
-        const task = run(...args);
-        pending.add(task);
-        return task.finally(() => pending.delete(task));
-      },
-      async drain() {
-        await Promise.allSettled([...pending]);
-      },
-    };
   }
 
-  return start(root, reply, view, root.subagents.size ? scopeFor(root, []) : undefined);
+  const scope: AgentScope = {
+    costs, usedBrowser: false, ...watchWrites(versions),
+    delegate(...args) {
+      const task = run(...args);
+      pending.add(task);
+      return task.finally(() => pending.delete(task));
+    },
+    async drain() {
+      await Promise.allSettled([...pending]);
+    },
+  };
+  return start(root, reply, view, root.subagents.size ? scope : undefined);
 }

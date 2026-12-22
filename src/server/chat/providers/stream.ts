@@ -86,7 +86,7 @@ export function streamReply(
     },
     cancel() {
       abort.abort();
-      return Promise.all([persist(), request.scope?.drain()]).then(() => {});
+      return Promise.all([persist(), request.scope?.drain?.()]).then(() => {});
     },
   });
 }
