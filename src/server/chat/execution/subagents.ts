@@ -20,7 +20,7 @@ export type AgentScope = {
   costs: JobCosts;
   usedBrowser: boolean;
   delegate(runId: string, args: Args, signal: AbortSignal, send: Send): Promise<ToolResult>;
-  // A sequential provider must be available to a nested call while its caller waits.
+  // A caller waiting for its subagents gives up its place, so that they can run.
   release(): void;
   acquire(): Promise<void>;
   drain(): Promise<void>;
@@ -35,6 +35,61 @@ export function parallelSubagents(provider: ProviderId): boolean {
   if (setting === "false" || setting === "0") return false;
   if (setting === "true" || setting === "1") return true;
   return provider !== "ollama";
+}
+
+// Without a limit on the number of runs, this ends an agent that keeps calling copies of itself.
+const MAX_DEPTH = 3;
+
+type Limit = { free: number };
+
+/**
+ * Runs wait here until every limit they count toward has a place free, first
+ * come first served. A run takes all its places at once: it never holds one
+ * while it waits for another, so runs cannot block each other for good.
+ */
+export function runQueue() {
+  const waiting: { limits: Limit[]; start: () => void }[] = [];
+
+  function startNext() {
+    for (const run of [...waiting]) {
+      if (run.limits.some((limit) => limit.free <= 0)) continue;
+      for (const limit of run.limits) limit.free--;
+      waiting.splice(waiting.indexOf(run), 1);
+      run.start();
+    }
+  }
+
+  return function slotFor(limits: Limit[]) {
+    let leave: (() => void) | undefined;
+    return {
+      acquire() {
+        return new Promise<void>((resolve) => {
+          const run = {
+            limits,
+            start() {
+              leave = () => {
+                for (const limit of limits) limit.free++;
+                startNext();
+              };
+              resolve();
+            },
+          };
+          // Stopped before its turn: it has no places to give back
+          leave = () => {
+            waiting.splice(waiting.indexOf(run), 1);
+            resolve();
+          };
+          waiting.push(run);
+          startNext();
+        });
+      },
+      release() {
+        const left = leave;
+        leave = undefined;
+        left?.();
+      },
+    };
+  };
 }
 
 const paths = (result: ToolResult) => [...result.files.map((file) => file.name), ...(result.deletions ?? [])];
@@ -72,25 +127,17 @@ export async function streamChat(
   userId: string, conversationId: string, root: ChatSetup, reply: AssistantReply, view: ViewMessage[],
   security: SecuritySession | null, afterTools: StreamRequest["afterTools"]
 ) {
-  const lanes = new Map<ProviderId, Promise<void>>();
+  const slotFor = runQueue();
+  const lanes = new Map<ProviderId, Limit>();
   const versions = new Map<string, number>();
   const costs: JobCosts = { total: root.subagents.size ? await reply.readCost() : null, estimates: new Map() };
 
-  // Reserve before looking up the saved agent. A custom copy has no lookup and could otherwise jump the queue.
-  function slotFor(provider?: ProviderId) {
-    let unlock: (() => void) | undefined;
-    return {
-      async acquire() {
-        if (!provider || parallelSubagents(provider)) return;
-        const before = lanes.get(provider);
-        lanes.set(provider, new Promise<void>((resolve) => { unlock = resolve; }));
-        await before;
-      },
-      release() {
-        unlock?.();
-        unlock = undefined;
-      },
-    };
+  /** The limit of a provider that runs one subagent at a time, whatever the agents allow. */
+  function laneOf(provider: ProviderId): Limit[] {
+    if (parallelSubagents(provider)) return [];
+    const lane = lanes.get(provider) ?? { free: 1 };
+    lanes.set(provider, lane);
+    return [lane];
   }
 
   function start(setup: ChatSetup, writer: AssistantReply, messages: ViewMessage[], scope?: AgentScope, runId?: string, onAnswer?: (text: string) => void) {
@@ -106,21 +153,20 @@ export async function streamChat(
       : streamOpenAIChat({ ...request, provider: kind, params: setup.apiParams, useResponses: setup.useResponses }, setup.apiConfig!, writer);
   }
 
-  type Limit = { left: number };
-  function scopeFor(parent: ChatSetup, ancestors: Limit[], slot = slotFor(), writes = watchWrites(versions)): AgentScope {
-    const limits = [...ancestors, { left: parent.target.agent!.maxSubagents }];
+  // A nested run counts toward the limit of every agent above it
+  function scopeFor(parent: ChatSetup, ancestors: Limit[], slot = slotFor([]), writes = watchWrites(versions)): AgentScope {
+    const limits = [...ancestors, { free: parent.target.agent!.maxSubagents }];
     const pending = new Set<Promise<ToolResult>>();
 
     async function run(runId: string, args: Args, signal: AbortSignal, send: Send): Promise<ToolResult> {
       const choice = typeof args.agent === "string" && parent.subagents.get(args.agent);
       if (!choice) return failure("Choose an enabled subagent from the agent list.");
       if (typeof args.query !== "string" || !args.query.trim()) return failure("Give the subagent a query.");
-      // Reserve before any await. The original reply's cap also bounds cycles and custom copies.
-      if (limits.some((limit) => limit.left <= 0)) return failure("Subagent limit reached for this reply. Continue without delegating.");
-      for (const limit of limits) limit.left--;
+      if (limits.length > MAX_DEPTH) return failure(`Subagents can be nested ${MAX_DEPTH} deep at most. Continue without delegating.`);
       const snapshot = watchWrites(versions);
       const { id, provider } = choice;
-      const childSlot = slotFor(provider);
+      const childSlot = slotFor([...limits, ...laneOf(provider)]);
+      // Before looking up the saved agent. A custom copy has no lookup and could otherwise jump the queue.
       await childSlot.acquire();
       try {
         signal.throwIfAborted();

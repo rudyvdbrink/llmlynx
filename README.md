@@ -112,7 +112,7 @@ An agent with any tool that works on files can also give you a file of its sandb
 
 ### Subagents
 
-On the **Agents** page, open **Subagents** and select which agents this agent can call. Each saved agent uses its own model, instructions, tools, settings and secrets. **Custom** starts a fresh copy of the calling agent. The default limit is three calls per reply, including nested calls. Each delegation also counts as a tool call for the caller.
+On the **Agents** page, open **Subagents** and select which agents this agent can call. Each saved agent uses its own model, instructions, tools, settings and secrets. **Custom** starts a fresh copy of the calling agent. By default, three subagents can work at the same time, including nested ones; more wait their turn. Subagents can be nested three deep. Each delegation also counts as a tool call for the caller.
 
 Each subagent starts with just the assigned query and its configured instructions. Only the query and final answer enter the caller's chat history for the model. Expand a subagent in the chat to see its progress, tool calls and any reasoning the provider shares. API charges count toward the chat total.
 
